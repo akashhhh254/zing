@@ -1,0 +1,988 @@
+ZING MUSIC
+
+FINAL ALL-IN-ONE PROFESSIONAL MASTER DEVELOPMENT PROMPT
+
+Complete Android Music Streaming Platform | Company-Owned Cloud Music | Firebase | Google Drive
+
+---
+
+1. YOUR ROLE
+
+Act as a Senior Android Developer, Full-Stack Engineer, Backend Architect, UI/UX Designer, Security Engineer, and Music Streaming Platform Developer.
+
+Your task is to completely transform my existing application into Zing Music, a professional, fully functional Android music streaming platform.
+
+The quality and usability should be comparable to Spotify, JioSaavn, Apple Music, and other professional music applications.
+
+This must be a real application, not a prototype, template, mockup, or visual demonstration.
+
+Work directly with the existing project. Inspect its architecture, preserve useful existing functionality, fix broken implementations, and rebuild the application wherever necessary.
+
+Do not stop after generating UI screens. Implement the complete frontend, backend integrations, authentication, cloud music system, playback engine, downloads, and testing.
+
+2. CORE BUSINESS CONCEPT – MOST IMPORTANT
+
+Zing Music is a company-owned music streaming platform.
+
+The company owns and manages a centralized Google Drive account containing its authorized music collection.
+
+The company will upload music files into its Google Drive.
+
+The Android application will retrieve the music catalog through the company's secure backend.
+
+End users must NEVER need to connect their personal Google Drive accounts.
+
+Users must not be asked for:
+
+- Google Drive account connection.
+- Google Drive Client ID.
+- Google Drive API key.
+- OAuth credentials.
+- Backend configuration.
+- Music storage configuration.
+- Developer permissions.
+- Technical setup.
+
+The user's experience must be extremely simple:
+
+1. Open Zing Music.
+2. See the animated Zing logo.
+3. Sign in or create an account.
+4. Enter the music dashboard.
+5. Browse or search for music.
+6. Select a song.
+7. Play it immediately.
+8. Optionally download it for offline playback.
+
+The company manages the entire music infrastructure behind the scenes.
+
+All authenticated users access the same centrally managed music catalog, subject to their access permissions.
+
+Company Music Architecture
+
+COMPANY GOOGLE DRIVE
+↓
+SECURE BACKEND
+↓
+MUSIC CATALOG AND METADATA DATABASE
+↓
+AUDIO STREAMING SERVICE
+↓
+ZING MUSIC ANDROID APPLICATION
+↓
+END USERS
+
+The company is responsible for uploading and managing the music collection.
+
+Users are consumers of the music service, not administrators of the company's cloud storage.
+
+3. BRAND IDENTITY
+
+Application name: Zing Music.
+
+Create a distinctive, minimal, professional music application logo.
+
+Logo rules:
+
+- Logo graphic only.
+- No text inside the logo.
+- No Zing Music lettering.
+- No watermark.
+- No unnecessary decorative elements.
+- Maintain consistent branding across all screens.
+
+Create a professional animated splash screen.
+
+Opening sequence:
+
+1. Display the logo.
+2. Play a smooth, premium animation.
+3. Transition to authentication.
+4. Navigate to the home dashboard after successful authentication.
+
+Do not introduce unnecessary loading delays.
+
+4. COMPLETE FIREBASE AUTHENTICATION
+
+Implement Firebase Authentication.
+
+Required features:
+
+- Sign Up.
+- Sign In.
+- Continue with Google.
+- Email and Password Login.
+- Forgot Password.
+- Email Verification where applicable.
+- Logout.
+- Session Persistence.
+- Authentication State Management.
+- Secure User Identity.
+- Account Error Handling.
+
+Google Sign-In must work with the actual Firebase project configuration.
+
+After successful authentication, users should automatically enter the application.
+
+Do not require a Google Drive connection during login.
+
+Important architecture separation:
+
+A. Firebase Google Sign-In:
+Used to authenticate individual Zing Music customers.
+
+B. Company Google Drive Authentication:
+Used exclusively by the secure backend to access the company's music storage.
+
+These are two independent authentication systems.
+
+Never confuse the customer's Google account with the company's Google Drive account.
+
+5. PROFESSIONAL UI/UX DESIGN
+
+Completely redesign the existing application's interface.
+
+Design direction:
+
+- Premium commercial music application.
+- Classic and timeless visual design.
+- Elegant dark interface.
+- Professional typography.
+- High-quality album artwork.
+- Consistent iconography.
+- Proper spacing and alignment.
+- Smooth transitions.
+- Responsive layouts.
+- Clean navigation.
+- High-quality music player screens.
+
+Avoid:
+
+- Generic AI-generated UI.
+- Vibe-coding appearance.
+- Excessive gradients.
+- Random colorful cards.
+- Unnecessary animations.
+- Excessive rounded containers.
+- Placeholder content.
+- Fake music statistics.
+- Inconsistent typography.
+- Unfinished screens.
+
+Every screen must look intentionally designed.
+
+The application should feel like a genuine, professionally engineered commercial music product.
+
+6. APPLICATION NAVIGATION
+
+Create a bottom navigation bar with:
+
+1. Home
+2. Search
+3. Your Library
+
+Add a persistent mini music player.
+
+Clicking the mini player must open the full Now Playing screen.
+
+Maintain playback when navigating between screens.
+
+Use proper Android navigation architecture and preserve screen state where appropriate.
+
+7. HOME DASHBOARD
+
+Create a complete music streaming dashboard.
+
+Sections:
+
+- Recently Played.
+- Trending Songs, if supported by real catalog data.
+- Popular Albums.
+- Artists.
+- Made For You.
+- Your Playlists.
+- Liked Songs.
+- Recently Added.
+- New Music.
+- Recommended Music.
+- Music by Language.
+- Music by Genre.
+
+All sections must retrieve actual catalog information.
+
+Do not use hardcoded songs to simulate a working catalog.
+
+If the company has not uploaded sufficient music, show appropriate empty states.
+
+8. COMPANY GOOGLE DRIVE INTEGRATION
+
+This is the central infrastructure of the application.
+
+Use the company's Google Drive as the initial source of music files.
+
+The company expects to maintain approximately 4,000–5,000 or more audio files.
+
+Implement secure server-side Google Drive integration.
+
+Company Drive Requirements
+
+- Authenticate the company storage account on the backend.
+- Use an appropriately authorized service account or server-side OAuth integration.
+- Access only the designated music storage location.
+- Retrieve supported audio files.
+- Retrieve file metadata.
+- Maintain a music catalog.
+- Synchronize newly uploaded songs.
+- Detect deleted or unavailable files.
+- Detect modified files.
+- Handle Drive API errors.
+- Handle quota limitations.
+
+Never embed company Drive credentials, private keys, or refresh tokens in the Android application.
+
+Never make the entire Drive folder publicly accessible merely to enable music playback.
+
+Automatic Music Synchronization
+
+When the company uploads a new song:
+
+1. Backend detects the new file.
+2. Backend retrieves its metadata.
+3. Backend processes the song.
+4. Backend stores catalog information in the database.
+5. The song becomes available in Zing Music after successful processing.
+
+Implement incremental synchronization.
+
+Use the Google Drive Changes API and appropriate notification or scheduled synchronization mechanisms.
+
+Do not rescan and download the complete collection on every app launch.
+
+Maintain a reliable catalog synchronization mechanism.
+
+Important Storage Architecture
+
+Google Drive should act as the company's source storage.
+
+The system must not assume that Google Drive is an unlimited public streaming CDN.
+
+Implement an abstraction for the audio delivery layer.
+
+Initially support authorized streaming from company Drive through the backend.
+
+Provide a compatible path for adding object storage or a CDN later if traffic, bandwidth, quota, or performance requirements exceed Drive's capabilities.
+
+Use caching and efficient delivery where permitted.
+
+Do not claim unlimited streaming or unlimited storage.
+
+9. CENTRAL MUSIC DATABASE
+
+Maintain a structured music catalog in the backend.
+
+Each song should contain fields such as:
+
+- Unique Song ID.
+- Google Drive File ID.
+- Song Title.
+- Artist.
+- Album.
+- Genre.
+- Language.
+- Duration.
+- File Format.
+- File Size.
+- Release Year.
+- Album Artwork Reference.
+- Lyrics Reference.
+- Availability Status.
+- Upload Date.
+- Metadata Processing Status.
+
+Use a database suitable for structured catalog management.
+
+Firebase Firestore may be used for user-specific information and suitable catalog metadata, or another appropriate database may be selected.
+
+Do not store complete audio files inside Firestore.
+
+The database should reference the authorized source file and streaming service.
+
+10. REAL ONLINE MUSIC STREAMING
+
+Implement actual complete-song playback.
+
+When a user selects a song:
+
+1. Android app requests playback authorization.
+2. Backend verifies the Firebase user.
+3. Backend verifies the requested song is available.
+4. Backend provides an authorized streaming response.
+5. Android media player begins playback.
+
+Requirements:
+
+- Full-track playback.
+- Play and Pause.
+- Resume.
+- Seek.
+- Next.
+- Previous.
+- Shuffle.
+- Repeat.
+- Queue management.
+- Background playback.
+- Buffering indicators.
+- Network interruption handling.
+- Playback recovery.
+- Streaming progress.
+- Appropriate audio quality.
+
+Use AndroidX Media3 / ExoPlayer where compatible.
+
+Implement the audio streaming service correctly.
+
+Support HTTP Range requests and seeking through an appropriately implemented delivery layer.
+
+Do not use 30-second previews.
+
+Do not use fake audio playback.
+
+Do not expose permanent unrestricted Drive download links.
+
+Do not download every song automatically.
+
+11. OFFLINE MUSIC DOWNLOADS
+
+Provide a proper Download option for individual songs.
+
+Users can download their favorite available songs for offline playback.
+
+Download workflow:
+
+1. User taps Download.
+2. Backend verifies authorization and download eligibility.
+3. Audio file downloads through the secure delivery layer.
+4. Application verifies the downloaded file.
+5. Metadata is stored locally.
+6. Song appears in the Offline Downloads section.
+
+Create a separate section:
+
+YOUR LIBRARY → DOWNLOADED
+
+Features:
+
+- Downloaded song listing.
+- Download progress.
+- Download completion status.
+- Offline playback.
+- Remove download.
+- Storage usage information.
+- Duplicate download prevention.
+- Download error recovery.
+- Persistent local metadata.
+
+If a song is already downloaded, play the existing offline copy.
+
+Do not require internet access to play successfully downloaded songs.
+
+Use app-private storage by default.
+
+Implement storage management suitable for devices with limited free space.
+
+Offline downloads must respect applicable music licensing and offline playback rights.
+
+12. LOCAL DEVICE MUSIC
+
+Also support songs already stored on the user's Android device.
+
+Implement:
+
+- Android media library access.
+- Appropriate media permissions.
+- Local audio scanning.
+- Local song metadata.
+- Local music playback.
+- Local albums.
+- Local artists.
+- Local folders where supported.
+
+Combine local music and company cloud music into a unified browsing experience.
+
+Clearly distinguish their sources when necessary.
+
+Do not upload users' private local music to the company's Drive without explicit permission.
+
+13. PROFESSIONAL NOW PLAYING SCREEN
+
+Create a premium full-screen music player.
+
+Display:
+
+- Album artwork.
+- Song title.
+- Artist.
+- Album.
+- Playback progress.
+- Current duration.
+- Remaining duration where appropriate.
+
+Controls:
+
+- Play.
+- Pause.
+- Previous.
+- Next.
+- Shuffle.
+- Repeat.
+- Seek bar.
+- Like / Unlike.
+- Add to Playlist.
+- Download.
+- Lyrics.
+
+Add:
+
+- Background playback.
+- Android media notification.
+- Lock-screen controls.
+- Headphone controls.
+- Bluetooth audio support.
+- Audio focus handling.
+- Proper playback lifecycle management.
+
+The player must continue playing when the user minimizes the application or locks the device.
+
+14. SYNCHRONIZED LYRICS
+
+Implement a professional synchronized lyrics system.
+
+When a song plays, users should be able to view its lyrics.
+
+Required:
+
+- Full-screen lyrics.
+- Lyrics inside Now Playing.
+- Automatic line synchronization.
+- Current-line highlighting.
+- Automatic scrolling.
+- Hindi Unicode support.
+- English support.
+- Indian regional language support.
+- International language support.
+
+Prioritize timestamped LRC lyrics.
+
+If word-level timestamps are available, implement word-by-word highlighting.
+
+If only line-level timestamps are available, highlight the complete active line.
+
+Do not pretend ordinary untimed lyrics are synchronized.
+
+Use authorized lyrics sources or company-provided lyric data.
+
+Do not fabricate missing lyrics or reproduce protected lyrics from unauthorized sources.
+
+Display a professional unavailable state if lyrics are unavailable.
+
+15. AUTOMATIC SONG CLASSIFICATION
+
+Implement automatic music metadata extraction and organization.
+
+Identify available:
+
+- Song Title.
+- Artist.
+- Singer.
+- Album.
+- Language.
+- Genre.
+- Duration.
+- Release Year.
+- Artwork.
+
+Prioritize:
+
+1. Embedded ID3 metadata.
+2. Audio file metadata.
+3. Filename information.
+4. Authorized music metadata providers.
+5. Reliable audio recognition where legally available.
+
+Automatically organize music into:
+
+- Hindi.
+- Punjabi.
+- English.
+- Marathi.
+- Gujarati.
+- Tamil.
+- Telugu.
+- Malayalam.
+- Kannada.
+- Haryanvi.
+- Rajasthani.
+- Bengali.
+- Other available languages.
+
+Also classify by artist, album and genre.
+
+Allow manual correction of metadata by authorized company administrators.
+
+Do not assign inaccurate information when metadata is missing.
+
+16. MUSIC SEARCH
+
+Implement fast, reliable music search.
+
+Search across:
+
+- Songs.
+- Artists.
+- Albums.
+- Playlists.
+- Genres.
+- Languages.
+
+Include:
+
+- Search suggestions.
+- Recent searches.
+- Search history clearing.
+- Relevant results.
+- Empty states.
+- Search across the complete synchronized company catalog.
+
+Search results must represent songs that actually exist in the catalog and are available for playback.
+
+17. PERSONAL USER LIBRARY
+
+Create a complete personal library for every authenticated user.
+
+Required:
+
+- Liked Songs.
+- Playlists.
+- Albums.
+- Artists.
+- Recently Played.
+- Downloaded Songs.
+- Local Music.
+- Cloud Music.
+
+Favorites
+
+Users can like or unlike any eligible song.
+
+Persist favorites against the authenticated Firebase user ID.
+
+Playlists
+
+Implement:
+
+- Create Playlist.
+- Rename Playlist.
+- Delete Playlist.
+- Add Song.
+- Remove Song.
+- Reorder Songs.
+- Play Playlist.
+
+Each user must have their own private playlists and favorites.
+
+Do not mix the personal libraries of different users.
+
+18. USER DATA AND BACKEND
+
+Use Firebase Authentication for customer identity.
+
+Use a suitable backend architecture for music delivery and company Drive integration.
+
+User-specific information may include:
+
+- User ID.
+- Display Name.
+- Email.
+- Profile Image.
+- Favorites.
+- Playlists.
+- Recently Played.
+- User Preferences.
+
+Use proper database security rules.
+
+Verify Firebase authentication tokens on protected backend endpoints.
+
+Apply appropriate access control.
+
+Never trust a user-provided file ID without backend authorization checks.
+
+Never expose another user's private information.
+
+Never allow regular users to access company Drive credentials or administrative functionality.
+
+19. COMPANY ADMINISTRATION AND MUSIC MANAGEMENT
+
+The company must be able to manage its music collection without exposing administration functions to ordinary customers.
+
+Provide a restricted administrative workflow for authorized company personnel.
+
+Administrative capabilities:
+
+- View music catalog.
+- Synchronize Drive.
+- View synchronization status.
+- View processing errors.
+- Inspect song metadata.
+- Correct metadata.
+- Manage song availability.
+- Review catalog updates.
+
+Use role-based authorization.
+
+Do not provide administrative access merely because a user has signed in with Google.
+
+Regular customers must only see the normal music application.
+
+If a separate admin interface is necessary, keep it separate from the consumer-facing navigation.
+
+20. COMPLETE BACKEND SECURITY
+
+Security is mandatory.
+
+Never expose:
+
+- Company Google Drive credentials.
+- Service account private keys.
+- OAuth refresh tokens.
+- Backend secrets.
+- Database credentials.
+- Private signing keys.
+- Administrative credentials.
+
+Keep sensitive values in appropriate backend environment variables or secret management.
+
+Implement:
+
+- Firebase token verification.
+- Server-side Drive authorization.
+- Access control.
+- Rate limiting.
+- Input validation.
+- Secure streaming authorization.
+- Secure download authorization.
+- Appropriate file access checks.
+- Safe error handling.
+
+Firebase client configuration may contain public client identifiers required by the Android SDK; do not misrepresent these as private secrets. Protect the actual resources with authentication, authorization and security rules.
+
+The frontend must never display API keys, Client IDs, raw tokens, debug responses or backend setup instructions as ordinary UI content.
+
+Never print credentials in logs.
+
+21. PERFORMANCE AND OPTIMIZATION
+
+Target devices include:
+
+- 4 GB RAM.
+- 64 GB internal storage.
+- Limited remaining storage.
+
+Optimize for:
+
+- Low memory usage.
+- Efficient audio buffering.
+- Fast application startup.
+- Lazy loading.
+- Paginated catalog access.
+- Efficient image loading.
+- Incremental synchronization.
+- Controlled caching.
+- Offline storage management.
+- Reliable background playback.
+
+Do not load thousands of audio files into memory.
+
+Do not repeatedly request the complete company music catalog.
+
+Avoid unnecessary battery consumption.
+
+22. REQUIRED APPLICATION SCREENS
+
+Implement all of the following:
+
+1. Animated Splash Screen.
+2. Welcome Screen.
+3. Sign In Screen.
+4. Sign Up Screen.
+5. Forgot Password Screen.
+6. Home Dashboard.
+7. Search Screen.
+8. Search Results.
+9. Your Library.
+10. Liked Songs.
+11. Playlists.
+12. Playlist Details.
+13. Artist Details.
+14. Album Details.
+15. All Songs.
+16. Cloud Music.
+17. Local Music.
+18. Downloaded Songs.
+19. Full Music Player.
+20. Synchronized Lyrics.
+21. Settings.
+22. User Profile.
+23. Download Management.
+
+Every screen must have working navigation and functional controls.
+
+23. SETTINGS
+
+Include relevant settings only:
+
+- Theme.
+- Audio Quality, where supported.
+- Streaming Preferences.
+- Download Preferences.
+- Cache Management.
+- Offline Storage Information.
+- Account Information.
+- Logout.
+- Application Version.
+
+Do not add unrelated utilities or unnecessary features.
+
+24. ERROR HANDLING
+
+Handle:
+
+- No internet.
+- Firebase login failures.
+- Google Sign-In failures.
+- Company Drive authorization failures.
+- Missing files.
+- Unavailable songs.
+- Streaming failures.
+- Buffering failures.
+- Download interruptions.
+- Insufficient storage.
+- Missing lyrics.
+- Missing metadata.
+- Synchronization failures.
+- Invalid media files.
+
+Display understandable messages to users.
+
+Never display raw developer errors or stack traces.
+
+25. TESTING AND ACCEPTANCE CRITERIA
+
+The application must be tested using real services and real audio files.
+
+I will initially upload 2–4 authorized test songs into the company's Google Drive.
+
+Perform these tests:
+
+TEST 1 – AUTHENTICATION
+
+- Register with email.
+- Sign in with Google.
+- Sign out.
+- Sign in again.
+- Verify session persistence.
+
+TEST 2 – COMPANY DRIVE
+
+- Access the company Drive from the backend.
+- Retrieve the test music files.
+- Display the actual song catalog.
+- Verify metadata.
+
+TEST 3 – ONLINE STREAMING
+
+- Play a complete song.
+- Pause and resume.
+- Seek to different positions.
+- Play another song.
+- Test background playback.
+- Test lock-screen controls.
+
+TEST 4 – OFFLINE DOWNLOAD
+
+- Download a song.
+- Verify the saved file.
+- Open the Downloaded Songs library.
+- Disable internet.
+- Play the downloaded song.
+- Remove the download.
+
+TEST 5 – AUTOMATIC SYNCHRONIZATION
+
+- Upload another test song to company Drive.
+- Run synchronization.
+- Verify the new song appears in the catalog.
+- Verify it can be played.
+
+TEST 6 – USER LIBRARY
+
+- Like a song.
+- Create a playlist.
+- Add songs.
+- Restart the application.
+- Verify the saved data.
+
+TEST 7 – LYRICS
+
+- Verify available timestamped lyrics.
+- Check active-line highlighting.
+- Check Unicode rendering.
+
+TEST 8 – SECURITY
+
+- Verify that regular users cannot access company Drive credentials.
+- Verify protected backend endpoints.
+- Verify Firebase authorization.
+- Verify that customer Google accounts are not required to connect the company Drive.
+
+Do not mark a test as passed unless it has actually been performed.
+
+26. IMPLEMENTATION AND DEVELOPMENT RULES
+
+Before development:
+
+1. Inspect the existing project.
+2. Identify the current programming language and framework.
+3. Inspect Gradle dependencies.
+4. Inspect Firebase configuration.
+5. Inspect authentication implementation.
+6. Inspect the current music player.
+7. Inspect existing API integrations.
+8. Identify broken or incomplete functionality.
+9. Create a clear implementation plan internally.
+
+Then implement the complete application.
+
+Do not unnecessarily replace the entire project if working components can be improved.
+
+Do not create fake backend implementations.
+
+Do not hardcode credentials.
+
+Do not use placeholder songs as real catalog entries.
+
+Do not leave buttons non-functional.
+
+Do not generate duplicate screens.
+
+Do not break existing working authentication or playback without a valid replacement.
+
+Keep the project buildable after each major implementation stage.
+
+Resolve compilation errors and dependency conflicts.
+
+Use maintainable architecture, reusable components and proper separation of responsibilities.
+
+27. EXTERNAL CONFIGURATION REQUIREMENTS
+
+Some real integrations require authorized project configuration.
+
+Handle these through developer configuration, not through the customer-facing application.
+
+Potential requirements include:
+
+- Firebase project.
+- Android Firebase configuration file.
+- Google Sign-In SHA fingerprints.
+- Backend deployment.
+- Company Drive server-side authorization.
+- Database configuration.
+- Secure environment variables.
+- Authorized music and lyrics sources.
+
+If any configuration is missing:
+
+1. Identify the exact missing item.
+2. Explain where the company developer must configure it.
+3. Implement the corresponding integration in code.
+4. Never fabricate successful authentication or streaming.
+5. Do not ask normal app users to perform developer setup.
+
+Use free-tier resources wherever technically suitable.
+
+Respect API quotas, bandwidth, storage and service limits.
+
+Do not promise unlimited free hosting or streaming.
+
+Keep the architecture replaceable so the company can migrate to dedicated audio storage and CDN delivery when required.
+
+28. FINAL DELIVERY REQUIREMENTS
+
+The final output must be a fully implemented Zing Music Android application.
+
+It must include:
+
+- Professional Branding.
+- Premium UI/UX.
+- Firebase Authentication.
+- Company-Owned Google Drive Integration.
+- Centralized Music Catalog.
+- Automatic Music Synchronization.
+- Online Full-Song Streaming.
+- Offline Music Downloads.
+- Separate Downloaded Library.
+- Local Device Music.
+- Complete Music Player.
+- Background Playback.
+- Synchronized Lyrics.
+- Automatic Metadata Classification.
+- Search.
+- Favorites.
+- Playlists.
+- User Library.
+- Backend Security.
+- Error Handling.
+- Performance Optimization.
+- Complete Testing.
+
+FINAL PRODUCT EXPERIENCE
+
+The customer should never have to understand the technical infrastructure.
+
+The customer must not see Google Drive setup, API configuration, Client IDs, backend credentials or developer tools.
+
+The experience should simply be:
+
+OPEN ZING MUSIC
+↓
+SIGN IN
+↓
+HOME
+↓
+SEARCH OR BROWSE MUSIC
+↓
+SELECT SONG
+↓
+PLAY ONLINE
+↓
+OPTIONAL DOWNLOAD
+↓
+LISTEN OFFLINE
+
+The company independently manages the centralized music collection.
+
+When the company uploads new authorized songs, they become available to customers after catalog synchronization.
+
+FINAL INSTRUCTION:
+
+Build Zing Music as a complete, reliable, secure and professionally engineered music streaming application.
+
+Prioritize actual functionality, premium UI/UX, reliable playback, company-owned cloud integration and customer simplicity.
+
+Do not stop at the design stage.
+
+Do not deliver a mockup.
+
+Do not claim completion without working implementations.
+
+Inspect, implement, build, test, fix and verify the complete application before declaring the project finished.

@@ -1,0 +1,6 @@
+{
+  "name": "Zing Music",
+  "description": "Company-owned cloud music streaming platform with synchronized catalog, offline downloads, local device playback, and synced lyrics.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

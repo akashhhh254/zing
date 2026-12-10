@@ -1,0 +1,207 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated Zing Music customer profile and playback preferences.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID" },
+        "displayName": { "type": "string" },
+        "email": { "type": "string" },
+        "photoUrl": { "type": "string" },
+        "preferredQuality": { "type": "string", "enum": ["HIGH", "STANDARD", "DATA_SAVER"] },
+        "streamOnWifiOnly": { "type": "boolean" },
+        "downloadOnWifiOnly": { "type": "boolean" },
+        "themeMode": { "type": "string", "enum": ["DARK", "LIGHT", "SYSTEM"] },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp via FieldValue.serverTimestamp()" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp via FieldValue.serverTimestamp()" }
+      },
+      "required": ["userId", "displayName", "preferredQuality", "streamOnWifiOnly", "downloadOnWifiOnly", "themeMode", "createdAt", "updatedAt"]
+    },
+    "CatalogSong": {
+      "title": "CatalogSong",
+      "description": "Centrally managed cloud music catalog entry synchronized from the company Google Drive.",
+      "type": "object",
+      "properties": {
+        "driveFileId": { "type": "string" },
+        "title": { "type": "string" },
+        "artist": { "type": "string" },
+        "album": { "type": "string" },
+        "genre": { "type": "string" },
+        "language": { "type": "string" },
+        "durationMs": { "type": "integer" },
+        "fileFormat": { "type": "string" },
+        "fileSizeBytes": { "type": "integer" },
+        "releaseYear": { "type": "integer" },
+        "artworkUrl": { "type": "string" },
+        "lyricsId": { "type": "string" },
+        "availabilityStatus": { "type": "string", "enum": ["available", "processing", "unavailable"] },
+        "metadataStatus": { "type": "string", "enum": ["verified", "auto", "needs_review"] },
+        "playCount": { "type": "integer" },
+        "trendingScore": { "type": "integer" },
+        "downloadAllowed": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["driveFileId", "title", "artist", "album", "genre", "language", "durationMs", "fileFormat", "fileSizeBytes", "releaseYear", "availabilityStatus", "metadataStatus", "playCount", "trendingScore", "downloadAllowed", "createdAt", "updatedAt"]
+    },
+    "SongLyrics": {
+      "title": "SongLyrics",
+      "description": "Authorized synchronized LRC lyrics associated with a catalog song.",
+      "type": "object",
+      "properties": {
+        "songId": { "type": "string" },
+        "lrcContent": { "type": "string" },
+        "language": { "type": "string" },
+        "hasWordTiming": { "type": "boolean" },
+        "available": { "type": "boolean" },
+        "sourceAttribution": { "type": "string" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["songId", "lrcContent", "language", "hasWordTiming", "available", "updatedAt"]
+    },
+    "LikedSong": {
+      "title": "LikedSong",
+      "description": "User favorite song reference.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "songId": { "type": "string" },
+        "title": { "type": "string" },
+        "artist": { "type": "string" },
+        "album": { "type": "string" },
+        "artworkUrl": { "type": "string" },
+        "durationMs": { "type": "integer" },
+        "sourceType": { "type": "string", "enum": ["CLOUD", "LOCAL", "DOWNLOADED"] },
+        "likedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "songId", "title", "artist", "album", "durationMs", "sourceType", "likedAt"]
+    },
+    "UserPlaylist": {
+      "title": "UserPlaylist",
+      "description": "Private user-created playlist.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "name": { "type": "string" },
+        "description": { "type": "string" },
+        "songCount": { "type": "integer" },
+        "coverUrl": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "name", "songCount", "createdAt", "updatedAt"]
+    },
+    "PlaylistTrack": {
+      "title": "PlaylistTrack",
+      "description": "Track item inside a user's private playlist with explicit ordering.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "playlistId": { "type": "string" },
+        "songId": { "type": "string" },
+        "title": { "type": "string" },
+        "artist": { "type": "string" },
+        "album": { "type": "string" },
+        "artworkUrl": { "type": "string" },
+        "durationMs": { "type": "integer" },
+        "sourceType": { "type": "string", "enum": ["CLOUD", "LOCAL", "DOWNLOADED"] },
+        "orderIndex": { "type": "integer" },
+        "addedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "playlistId", "songId", "title", "artist", "album", "durationMs", "sourceType", "orderIndex", "addedAt"]
+    },
+    "RecentlyPlayedEntry": {
+      "title": "RecentlyPlayedEntry",
+      "description": "User playback history entry.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "songId": { "type": "string" },
+        "title": { "type": "string" },
+        "artist": { "type": "string" },
+        "album": { "type": "string" },
+        "artworkUrl": { "type": "string" },
+        "durationMs": { "type": "integer" },
+        "sourceType": { "type": "string", "enum": ["CLOUD", "LOCAL", "DOWNLOADED"] },
+        "playedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "songId", "title", "artist", "album", "durationMs", "sourceType", "playedAt"]
+    },
+    "SearchHistoryEntry": {
+      "title": "SearchHistoryEntry",
+      "description": "User recent search query.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "query": { "type": "string" },
+        "searchedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "query", "searchedAt"]
+    },
+    "AdminRole": {
+      "title": "AdminRole",
+      "description": "Company administrator authorization record (server-managed only).",
+      "type": "object",
+      "properties": {
+        "role": { "type": "string" },
+        "grantedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["role"]
+    },
+    "SyncStatus": {
+      "title": "SyncStatus",
+      "description": "Company Drive synchronization telemetry (server-managed, admin-readable).",
+      "type": "object",
+      "properties": {
+        "status": { "type": "string" },
+        "totalTracks": { "type": "integer" },
+        "lastSyncedAt": { "type": "string", "format": "date-time" },
+        "lastError": { "type": "string" }
+      },
+      "required": ["status", "totalTracks"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private customer profile and preferences."
+    },
+    "/users/{userId}/likedSongs/{songId}": {
+      "schema": { "$ref": "#/entities/LikedSong" },
+      "description": "Customer's liked songs."
+    },
+    "/users/{userId}/playlists/{playlistId}": {
+      "schema": { "$ref": "#/entities/UserPlaylist" },
+      "description": "Customer's private playlists."
+    },
+    "/users/{userId}/playlists/{playlistId}/tracks/{trackId}": {
+      "schema": { "$ref": "#/entities/PlaylistTrack" },
+      "description": "Tracks inside a customer's private playlist."
+    },
+    "/users/{userId}/recentlyPlayed/{entryId}": {
+      "schema": { "$ref": "#/entities/RecentlyPlayedEntry" },
+      "description": "Customer's recently played songs."
+    },
+    "/users/{userId}/searchHistory/{queryId}": {
+      "schema": { "$ref": "#/entities/SearchHistoryEntry" },
+      "description": "Customer's search history."
+    },
+    "/songs/{songId}": {
+      "schema": { "$ref": "#/entities/CatalogSong" },
+      "description": "Centralized company music catalog metadata."
+    },
+    "/lyrics/{songId}": {
+      "schema": { "$ref": "#/entities/SongLyrics" },
+      "description": "Authorized synchronized LRC lyrics."
+    },
+    "/admins/{userId}": {
+      "schema": { "$ref": "#/entities/AdminRole" },
+      "description": "Role-based company administrator allowlist."
+    },
+    "/syncStatus/{docId}": {
+      "schema": { "$ref": "#/entities/SyncStatus" },
+      "description": "Company Drive sync job state."
+    }
+  }
+}

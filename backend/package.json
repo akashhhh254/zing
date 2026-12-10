@@ -1,0 +1,25 @@
+{
+  "name": "zing-music-backend",
+  "version": "1.0.0",
+  "description": "Secure Node.js backend for Zing Music: Firebase Auth verification, Google Drive API catalog sync, ID3 metadata extraction, and HTTP Range audio streaming.",
+  "main": "src/server.js",
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "scripts": {
+    "start": "node src/server.js",
+    "sync": "node -e \"require('dotenv').config(); require('./src/driveSync').runIncrementalSync(true).then((r) => { console.log(r); process.exit(0); }).catch((e) => { console.error(e); process.exit(1); })\"",
+    "lint": "node --check src/server.js && node --check src/authMiddleware.js && node --check src/driveSync.js && node --check src/metadataExtractor.js && node --check src/audioDelivery.js",
+    "test": "node --test tests/*.test.js"
+  },
+  "dependencies": {
+    "cors": "^2.8.5",
+    "dotenv": "^16.4.7",
+    "express": "^4.21.2",
+    "express-rate-limit": "^7.5.0",
+    "firebase-admin": "^13.1.0",
+    "googleapis": "^144.0.0",
+    "helmet": "^8.0.0",
+    "music-metadata": "^10.6.3"
+  }
+}
