@@ -85,30 +85,70 @@ class ZingRepository(
     suspend fun checkBackendHealth(): BackendHealthState = withContext(Dispatchers.IO) {
         val service = backendService ?: return@withContext BackendHealthState.NotConfigured
         if (!networkMonitor.isInternetAvailable()) {
-            return@withContext BackendHealthState.Error("No internet connection. Offline downloads and local audio still play.")
+            return@withContext BackendHealthState.Error(
+                message = "No internet connection. Offline downloads and local device tracks still play.",
+                errorKind = BackendErrorKind.NO_INTERNET
+            )
         }
         return@withContext try {
             val res = service.getHealth()
-            if (res.status.equals("ok", ignoreCase = true)) {
-                BackendHealthState.Connected(
-                    deliveryMode = res.deliveryMode,
-                    driveFolderConfigured = res.driveFolderConfigured,
-                    driveCredentialsConfigured = res.driveCredentialsConfigured
+            if (!res.status.equals("ok", ignoreCase = true)) {
+                return@withContext BackendHealthState.Error(
+                    message = "Cloud music service is temporarily unavailable.",
+                    errorKind = BackendErrorKind.SYNCHRONIZATION_ERROR
                 )
-            } else {
-                BackendHealthState.Error("Backend returned unexpected status: ${res.status}")
             }
+            var cloudStatus: BackendCloudStatusResponse? = null
+            if (auth.currentUser != null) {
+                runCatching { service.verifyAuth() }.onFailure { err ->
+                    val httpCode = (err as? retrofit2.HttpException)?.code()
+                    if (httpCode == 401 || httpCode == 403) {
+                        return@withContext BackendHealthState.Error(
+                            message = "Please sign out and sign back in to refresh your cloud session.",
+                            errorKind = BackendErrorKind.AUTHENTICATION_FAILED
+                        )
+                    }
+                }
+                cloudStatus = runCatching { service.getCloudStatus() }.getOrNull()
+            }
+
+            BackendHealthState.Connected(
+                deliveryMode = cloudStatus?.deliveryMode ?: res.deliveryMode,
+                driveFolderConfigured = cloudStatus?.driveFolderConfigured ?: res.driveFolderConfigured,
+                driveCredentialsConfigured = cloudStatus?.driveCredentialsConfigured ?: res.driveCredentialsConfigured,
+                driveAuthMode = cloudStatus?.driveAuthMode ?: res.driveAuthMode,
+                oauthClientConfigured = cloudStatus?.oauthClientConfigured ?: res.oauthClientConfigured,
+                driveConnectedEmail = cloudStatus?.driveConnectedEmail ?: res.driveConnectedEmail,
+                driveFolderId = cloudStatus?.driveFolderId ?: res.driveFolderId,
+                driveFolderName = cloudStatus?.driveFolderName ?: res.driveFolderName,
+                needsReconnect = cloudStatus?.needsReconnect ?: res.needsReconnect,
+                totalTracks = cloudStatus?.totalTracks ?: res.totalTracks,
+                lastSyncedAt = cloudStatus?.lastSyncedAt ?: res.lastSyncedAt
+            )
         } catch (e: CancellationException) {
             throw e
+        } catch (e: retrofit2.HttpException) {
+            val kind = when (e.code()) {
+                401, 403 -> BackendErrorKind.AUTHENTICATION_FAILED
+                502, 503 -> BackendErrorKind.SYNCHRONIZATION_ERROR
+                else -> BackendErrorKind.SERVER_UNAVAILABLE
+            }
+            BackendHealthState.Error(
+                message = "Unable to connect to Music Cloud right now. Please try again shortly.",
+                errorKind = kind
+            )
         } catch (e: Exception) {
-            BackendHealthState.Error(e.localizedMessage ?: "Unable to reach Zing Music backend.")
+            BackendHealthState.Error(
+                message = "Unable to reach Music Cloud right now. Check your connection and retry.",
+                errorKind = BackendErrorKind.SERVER_UNAVAILABLE
+            )
         }
     }
 
-    suspend fun fetchBackendMusicPage(limit: Int = 50, cursor: String? = null): Result<BackendSongPage> =
+    suspend fun fetchBackendMusicPage(limit: Int = 100, cursor: String? = null): Result<BackendSongPage> =
         withContext(Dispatchers.IO) {
             val service = backendService ?: return@withContext Result.failure(
-                IllegalStateException("Backend URL is not configured.")
+                IllegalStateException("Music Cloud is not connected yet.")
             )
             if (!networkMonitor.isInternetAvailable()) {
                 return@withContext Result.failure(IllegalStateException("No internet connection."))
@@ -160,14 +200,15 @@ class ZingRepository(
 
     // --- USER PROFILE & ADMIN ROLE ---
 
-    suspend fun ensureUserProfile(): Result<Unit> {
+    suspend fun ensureUserProfile(): Result<Boolean> {
         val user = auth.currentUser ?: return Result.failure(IllegalStateException("Not authenticated"))
         val uid = user.uid
         val path = "users/$uid"
         return try {
             val docRef = db.collection("users").document(uid)
             val snap = docRef.get().await()
-            if (!snap.exists()) {
+            val isNewlyCreated = !snap.exists()
+            if (isNewlyCreated) {
                 val payload = mapOf(
                     "userId" to uid,
                     "displayName" to (user.displayName?.take(80)?.ifBlank { null } ?: "Zing Listener"),
@@ -182,13 +223,32 @@ class ZingRepository(
                 ).filterValues { it != null }
                 docRef.set(payload).await()
             }
-            Result.success(Unit)
+            Result.success(isNewlyCreated)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.WRITE, path)
             Result.failure(e)
         }
+    }
+
+    fun observeOnboardingComplete(userId: String): Flow<Boolean> =
+        preferencesStore.observeOnboardingComplete(userId)
+
+    suspend fun completeOnboarding(
+        userId: String,
+        displayName: String,
+        quality: AudioQuality,
+        downloadOnWifiOnly: Boolean
+    ): Result<Unit> {
+        preferencesStore.setAudioQuality(quality)
+        preferencesStore.setDownloadOnWifiOnly(downloadOnWifiOnly)
+        preferencesStore.markOnboardingComplete(userId)
+        return updateUserProfilePreferences(
+            displayName = displayName,
+            quality = quality,
+            downloadOnWifiOnly = downloadOnWifiOnly
+        )
     }
 
     fun observeUserProfile(userId: String): Flow<UserProfileDto?> =
@@ -737,7 +797,7 @@ class ZingRepository(
 
         if (!BackendClientFactory.isBackendConfigured) {
             return@withContext Result.failure(
-                IllegalStateException("Streaming backend is not connected yet. Configure ZING_BACKEND_URL in AI Studio Secrets.")
+                IllegalStateException("Music Cloud is not connected yet. Offline and device tracks remain playable.")
             )
         }
 
@@ -767,6 +827,11 @@ class ZingRepository(
         val destFile = File(offlineDir(), "${uid}_${sanitizeFirestoreId(song.id)}.$ext")
         val tempFile = File(offlineDir(), "${uid}_${sanitizeFirestoreId(song.id)}.$ext.part")
 
+        val existingBytes = if (tempFile.exists() && tempFile.length() > 0L) tempFile.length() else 0L
+        val initialPct = if (existingBytes > 0L && song.fileSizeBytes > 0L) {
+            ((existingBytes * 100L) / song.fileSizeBytes).toInt().coerceIn(0, 95)
+        } else 0
+
         downloadDao.upsert(
             DownloadedSongEntity(
                 songId = song.id,
@@ -783,19 +848,25 @@ class ZingRepository(
                 artworkUrl = song.artworkUrl,
                 downloadedAt = System.currentTimeMillis(),
                 status = "DOWNLOADING",
-                progressPercent = 0
+                progressPercent = initialPct
             )
         )
 
         return@withContext try {
             val url = BackendClientFactory.buildDownloadUrl(song.id)
-            val request = Request.Builder().url(url).get().build()
-            val call = okHttpClient.newCall(request)
+            val requestBuilder = Request.Builder().url(url).get()
+            if (existingBytes > 0L) {
+                requestBuilder.header("Range", "bytes=$existingBytes-")
+            }
+            val call = okHttpClient.newCall(requestBuilder.build())
             activeDownloadCalls[song.id] = call
 
             call.execute().use { response ->
-                if (!response.isSuccessful) {
+                if (!response.isSuccessful && response.code != 206) {
                     val code = response.code
+                    if (code == 416) {
+                        tempFile.delete()
+                    }
                     val msg = when (code) {
                         401, 403 -> "Download authorization denied."
                         404 -> "Track file not found on server."
@@ -806,12 +877,15 @@ class ZingRepository(
                 }
 
                 val body = response.body ?: throw IllegalStateException("Empty download stream")
-                val total = body.contentLength().takeIf { it > 0L } ?: song.fileSizeBytes
-                var downloaded = 0L
+                val appendMode = response.code == 206 && existingBytes > 0L
+                val resumeOffset = if (appendMode) existingBytes else 0L
+                val bodyLen = body.contentLength()
+                val total = if (bodyLen > 0L) resumeOffset + bodyLen else song.fileSizeBytes
+                var downloaded = resumeOffset
                 var lastPct = -1
 
                 body.byteStream().use { input ->
-                    FileOutputStream(tempFile).use { output ->
+                    FileOutputStream(tempFile, appendMode).use { output ->
                         val buffer = ByteArray(16 * 1024)
                         while (true) {
                             if (call.isCanceled()) {
@@ -868,13 +942,16 @@ class ZingRepository(
             downloadDao.deleteDownload(uid, song.id)
             throw e
         } catch (e: Exception) {
-            tempFile.delete()
             if (activeDownloadCalls[song.id]?.isCanceled() == true) {
+                tempFile.delete()
                 downloadDao.deleteDownload(uid, song.id)
                 return@withContext Result.failure(CancellationException("Download cancelled"))
             }
-            val errMsg = e.localizedMessage ?: "Download interrupted. Tap retry."
-            downloadDao.updateProgress(uid, song.id, 0, "FAILED", errMsg)
+            val partialPct = if (tempFile.exists() && song.fileSizeBytes > 0L) {
+                ((tempFile.length() * 100L) / song.fileSizeBytes).toInt().coerceIn(0, 99)
+            } else 0
+            val errMsg = e.localizedMessage ?: "Download interrupted. Tap retry to resume."
+            downloadDao.updateProgress(uid, song.id, partialPct, "FAILED", errMsg)
             Result.failure(e)
         } finally {
             activeDownloadCalls.remove(song.id)
@@ -936,19 +1013,81 @@ class ZingRepository(
         }.map { Unit }
     }
 
-    // --- ADMIN CATALOG OPERATIONS ---
+    // --- GOOGLE DRIVE OAUTH & ADMIN CATALOG OPERATIONS ---
+
+    private fun extractHttpErrorMessage(err: Exception, fallback: String): String {
+        if (err is retrofit2.HttpException) {
+            val raw = runCatching { err.response()?.errorBody()?.string() }.getOrNull().orEmpty()
+            val match = Regex("\"error\"\\s*:\\s*\"([^\"]+)\"").find(raw)
+            if (match != null) return match.groupValues[1]
+        }
+        return err.localizedMessage ?: fallback
+    }
+
+    suspend fun startDriveConnect(): Result<DriveConnectStartResponse> = withContext(Dispatchers.IO) {
+        val service = backendService ?: return@withContext Result.failure(
+            IllegalStateException("Music Cloud is not connected yet.")
+        )
+        try {
+            Result.success(service.startDriveConnect())
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(IllegalStateException(extractHttpErrorMessage(e, "Failed to start Google Drive connection.")))
+        }
+    }
+
+    suspend fun disconnectDrive(): Result<Unit> = withContext(Dispatchers.IO) {
+        val service = backendService ?: return@withContext Result.failure(
+            IllegalStateException("Music Cloud is not connected yet.")
+        )
+        try {
+            service.disconnectDrive()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(IllegalStateException(extractHttpErrorMessage(e, "Failed to disconnect Google Drive.")))
+        }
+    }
+
+    suspend fun listDriveFolders(query: String? = null): Result<List<DriveFolderItem>> = withContext(Dispatchers.IO) {
+        val service = backendService ?: return@withContext Result.failure(
+            IllegalStateException("Music Cloud is not connected yet.")
+        )
+        try {
+            Result.success(service.listDriveFolders(query?.takeIf { it.isNotBlank() }).folders)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(IllegalStateException(extractHttpErrorMessage(e, "Unable to list Google Drive folders.")))
+        }
+    }
+
+    suspend fun selectDriveFolder(folderId: String): Result<DriveFolderSelectResponse> = withContext(Dispatchers.IO) {
+        val service = backendService ?: return@withContext Result.failure(
+            IllegalStateException("Music Cloud is not connected yet.")
+        )
+        try {
+            Result.success(service.selectDriveFolder(DriveFolderSelectRequest(folderId)))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(IllegalStateException(extractHttpErrorMessage(e, "Unable to select Drive folder.")))
+        }
+    }
 
     suspend fun triggerDriveSync(forceFull: Boolean = false): Result<AdminSyncResponse> {
         val service = backendService ?: return Result.failure(
-            IllegalStateException("Company backend URL is not configured in developer settings.")
+            IllegalStateException("Music Cloud is not connected yet.")
         )
         return try {
-            val res = service.triggerDriveSync(AdminSyncRequest(forceFull))
+            val res = service.triggerDriveSync(AdminSyncRequest(forceFull = forceFull, async = true))
             Result.success(res)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            Result.failure(e)
+            Result.failure(IllegalStateException(extractHttpErrorMessage(e, "Drive sync failed.")))
         }
     }
 

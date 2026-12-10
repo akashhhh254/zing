@@ -29,7 +29,76 @@ data class BackendHealthResponse(
     val service: String = "",
     val deliveryMode: String = "drive",
     val driveFolderConfigured: Boolean = false,
-    val driveCredentialsConfigured: Boolean = false
+    val driveFolderId: String = "",
+    val driveFolderName: String = "",
+    val driveCredentialsConfigured: Boolean = false,
+    val oauthClientConfigured: Boolean = false,
+    val driveAuthMode: String = "none",
+    val driveConnectedEmail: String = "",
+    val needsReconnect: Boolean = false,
+    val totalTracks: Int = 0,
+    val lastSyncedAt: String? = null
+)
+
+@JsonClass(generateAdapter = true)
+data class BackendAuthVerifyResponse(
+    val authenticated: Boolean = false,
+    val uid: String = "",
+    val email: String = "",
+    val displayName: String = "",
+    val isAdmin: Boolean = false
+)
+
+@JsonClass(generateAdapter = true)
+data class BackendCloudStatusResponse(
+    val status: String = "",
+    val deliveryMode: String = "drive",
+    val driveAuthMode: String = "none",
+    val oauthClientConfigured: Boolean = false,
+    val driveFolderConfigured: Boolean = false,
+    val driveFolderId: String = "",
+    val driveFolderName: String = "",
+    val driveCredentialsConfigured: Boolean = false,
+    val driveConnectedEmail: String = "",
+    val needsReconnect: Boolean = false,
+    val totalTracks: Int = 0,
+    val lastSyncedAt: String? = null,
+    val lastError: String = ""
+)
+
+@JsonClass(generateAdapter = true)
+data class DriveConnectStartResponse(
+    val authUrl: String = "",
+    val redirectUri: String = "",
+    val state: String = ""
+)
+
+@JsonClass(generateAdapter = true)
+data class DriveDisconnectResponse(
+    val disconnected: Boolean = false
+)
+
+@JsonClass(generateAdapter = true)
+data class DriveFolderItem(
+    val id: String = "",
+    val name: String = "",
+    val modifiedTime: String = ""
+)
+
+@JsonClass(generateAdapter = true)
+data class DriveFoldersResponse(
+    val folders: List<DriveFolderItem> = emptyList()
+)
+
+@JsonClass(generateAdapter = true)
+data class DriveFolderSelectRequest(
+    val folderId: String
+)
+
+@JsonClass(generateAdapter = true)
+data class DriveFolderSelectResponse(
+    val folderId: String = "",
+    val folderName: String = ""
 )
 
 @JsonClass(generateAdapter = true)
@@ -72,7 +141,8 @@ data class BackendLyricsResponse(
 
 @JsonClass(generateAdapter = true)
 data class AdminSyncRequest(
-    val forceFull: Boolean = false
+    val forceFull: Boolean = false,
+    val async: Boolean = true
 )
 
 @JsonClass(generateAdapter = true)
@@ -95,20 +165,61 @@ data class AdminSongPatchRequest(
     val downloadAllowed: Boolean? = null
 )
 
+enum class BackendErrorKind {
+    NO_INTERNET,
+    SERVER_UNAVAILABLE,
+    AUTHENTICATION_FAILED,
+    DRIVE_AUTHORIZATION_REQUIRED,
+    SYNCHRONIZATION_ERROR
+}
+
 sealed interface BackendHealthState {
     data object NotConfigured : BackendHealthState
     data object Checking : BackendHealthState
     data class Connected(
         val deliveryMode: String,
         val driveFolderConfigured: Boolean,
-        val driveCredentialsConfigured: Boolean
+        val driveCredentialsConfigured: Boolean,
+        val driveAuthMode: String = "none",
+        val oauthClientConfigured: Boolean = false,
+        val driveConnectedEmail: String = "",
+        val driveFolderId: String = "",
+        val driveFolderName: String = "",
+        val needsReconnect: Boolean = false,
+        val totalTracks: Int = 0,
+        val lastSyncedAt: String? = null
     ) : BackendHealthState
-    data class Error(val message: String) : BackendHealthState
+    data class Error(
+        val message: String,
+        val errorKind: BackendErrorKind = BackendErrorKind.SERVER_UNAVAILABLE
+    ) : BackendHealthState
 }
 
 interface ZingBackendService {
     @GET("health")
     suspend fun getHealth(): BackendHealthResponse
+
+    @POST("api/auth/verify")
+    suspend fun verifyAuth(): BackendAuthVerifyResponse
+
+    @GET("api/cloud/status")
+    suspend fun getCloudStatus(): BackendCloudStatusResponse
+
+    @POST("api/drive/connect/start")
+    suspend fun startDriveConnect(): DriveConnectStartResponse
+
+    @POST("api/drive/disconnect")
+    suspend fun disconnectDrive(): DriveDisconnectResponse
+
+    @GET("api/drive/folders")
+    suspend fun listDriveFolders(
+        @Query("q") query: String? = null
+    ): DriveFoldersResponse
+
+    @POST("api/drive/folder")
+    suspend fun selectDriveFolder(
+        @Body body: DriveFolderSelectRequest
+    ): DriveFolderSelectResponse
 
     @GET("api/music")
     suspend fun listMusic(
@@ -124,6 +235,9 @@ interface ZingBackendService {
 
     @GET("api/music/{songId}/lyrics")
     suspend fun getLyrics(@Path("songId") songId: String): BackendLyricsResponse
+
+    @POST("api/cloud/sync")
+    suspend fun triggerCloudSync(@Body body: AdminSyncRequest): AdminSyncResponse
 
     @POST("api/admin/sync")
     suspend fun triggerDriveSync(@Body body: AdminSyncRequest): AdminSyncResponse
@@ -164,6 +278,11 @@ object BackendClientFactory {
     fun buildDownloadUrl(songId: String): String {
         if (!isBackendConfigured) return ""
         return "$backendBaseUrl/api/music/$songId/download"
+    }
+
+    fun buildArtworkUrl(songId: String): String {
+        if (!isBackendConfigured) return ""
+        return "$backendBaseUrl/api/music/$songId/artwork"
     }
 
     private fun getBlockingIdToken(forceRefresh: Boolean): String? {

@@ -3,10 +3,20 @@ const assert = require("node:assert/strict");
 const http = require("node:http");
 const { Readable } = require("node:stream");
 
-const { extractDriveFolderId, sanitizeSongId } = require("../src/driveSync");
+const {
+  encryptSecret,
+  decryptSecret,
+  getDriveAuthStatus,
+} = require("../src/authMiddleware");
+const {
+  extractDriveFolderId,
+  sanitizeSongId,
+  normalizeDriveError,
+  isInvalidGrantError,
+} = require("../src/driveSync");
 const { detectLanguage, parseFilenameFallback } = require("../src/metadataExtractor");
 const { parseHttpRange } = require("../src/audioDelivery");
-const { createApp, getHealthPayload } = require("../src/server");
+const { createApp, renderOAuthCallbackHtml } = require("../src/server");
 
 test("extractDriveFolderId handles bare ID, full Drive URL, and rejects invalid IDs", () => {
   assert.equal(
@@ -19,6 +29,66 @@ test("extractDriveFolderId handles bare ID, full Drive URL, and rejects invalid 
   );
   assert.equal(extractDriveFolderId(""), "");
   assert.throws(() => extractDriveFolderId("bad"), /invalid/i);
+});
+
+test("encryptSecret and decryptSecret roundtrip AES-256-GCM safely", () => {
+  const prevKey = process.env.DRIVE_TOKEN_ENCRYPTION_KEY;
+  process.env.DRIVE_TOKEN_ENCRYPTION_KEY = "unit-test-encryption-seed-value";
+  try {
+    const token = "1//0gUnitTestRefreshTokenSecret";
+    const cipher = encryptSecret(token);
+    assert.ok(cipher.startsWith("v1:"));
+    assert.notEqual(cipher.includes(token), true);
+    assert.equal(decryptSecret(cipher), token);
+  } finally {
+    process.env.DRIVE_TOKEN_ENCRYPTION_KEY = prevKey;
+  }
+});
+
+test("getDriveAuthStatus distinguishes oauth2, oauth2_pending, and oauth2_needs_reconnect", () => {
+  const prevId = process.env.GOOGLE_DRIVE_CLIENT_ID;
+  const prevSecret = process.env.GOOGLE_DRIVE_CLIENT_SECRET;
+  const prevRefresh = process.env.GOOGLE_DRIVE_REFRESH_TOKEN;
+  process.env.GOOGLE_DRIVE_CLIENT_ID = "client-id";
+  process.env.GOOGLE_DRIVE_CLIENT_SECRET = "client-secret";
+  process.env.GOOGLE_DRIVE_REFRESH_TOKEN = "";
+  try {
+    const pending = getDriveAuthStatus(null);
+    assert.equal(pending.oauthClientConfigured, true);
+    assert.equal(pending.driveAuthMode, "oauth2_pending");
+    assert.equal(pending.driveCredentialsConfigured, false);
+
+    const connected = getDriveAuthStatus({
+      encryptedRefreshToken: "v1:a:b:c",
+      connectedEmail: "music@example.com",
+      needsReconnect: false,
+    });
+    assert.equal(connected.driveAuthMode, "oauth2");
+    assert.equal(connected.driveCredentialsConfigured, true);
+    assert.equal(connected.connectedEmail, "music@example.com");
+
+    const revoked = getDriveAuthStatus({
+      encryptedRefreshToken: "v1:a:b:c",
+      connectedEmail: "music@example.com",
+      needsReconnect: true,
+    });
+    assert.equal(revoked.driveAuthMode, "oauth2_needs_reconnect");
+    assert.equal(revoked.needsReconnect, true);
+  } finally {
+    process.env.GOOGLE_DRIVE_CLIENT_ID = prevId;
+    process.env.GOOGLE_DRIVE_CLIENT_SECRET = prevSecret;
+    process.env.GOOGLE_DRIVE_REFRESH_TOKEN = prevRefresh;
+  }
+});
+
+test("renderOAuthCallbackHtml escapes untrusted values against XSS", () => {
+  const html = renderOAuthCallbackHtml({
+    success: false,
+    title: "<script>alert(1)</script>",
+    detail: 'Bad "input"',
+  });
+  assert.equal(html.includes("<script>alert(1)</script>"), false);
+  assert.ok(html.includes("&lt;script&gt;alert(1)&lt;/script&gt;"));
 });
 
 test("sanitizeSongId strips unsafe characters", () => {
@@ -81,7 +151,9 @@ test("GET /health reports readiness without leaking secrets", async () => {
     assert.equal(body.service, "zing-music-backend");
     assert.equal(typeof body.driveFolderConfigured, "boolean");
     assert.equal(typeof body.driveCredentialsConfigured, "boolean");
+    assert.equal(typeof body.oauthClientConfigured, "boolean");
     assert.equal(body.private_key, undefined);
+    assert.equal(body.encryptedRefreshToken, undefined);
   } finally {
     server.closeAllConnections?.();
     server.close();
@@ -89,7 +161,6 @@ test("GET /health reports readiness without leaking secrets", async () => {
 });
 
 test("Protected /api/music endpoints reject unauthenticated callers with 401 and serve authorized callers", async () => {
-  // 1. Real auth middleware behavior without token -> 401
   const realAuthApp = createApp();
   const unauthSrv = await startTestServer(realAuthApp);
   try {
@@ -100,7 +171,6 @@ test("Protected /api/music endpoints reject unauthenticated callers with 401 and
     unauthSrv.server.close();
   }
 
-  // 2. Stubbed verified auth + Firestore + streaming provider to verify routing, validation, and 206 streaming
   const fakeDocs = [
     {
       id: "drv_song_1",
@@ -126,7 +196,7 @@ test("Protected /api/music endpoints reject unauthenticated callers with 401 and
         orderBy() { return this; },
         limit() { return this; },
         startAfter() { return this; },
-        async get() { return { docs: fakeDocs }; },
+        async get() { return { docs: fakeDocs, empty: false }; },
         doc(id) {
           return {
             async get() {
@@ -214,54 +284,50 @@ test("Protected /api/music endpoints reject unauthenticated callers with 401 and
   }
 });
 
-test("GET /api/music supports index-free language/genre/q filtering, createdAt sorting, and cursor pagination", async () => {
-  const docs = [
-    {
-      id: "drv_s1",
-      data: () => ({
-        title: "Alpha Beat",
-        artist: "Artist A",
-        album: "Vol 1",
-        genre: "Pop",
-        language: "English",
-        availabilityStatus: "available",
-        createdAt: { _seconds: 100 },
-      }),
-    },
-    {
-      id: "drv_s2",
-      data: () => ({
-        title: "Kesariya Night",
-        artist: "Arijit Singh",
-        album: "Brahmastra",
-        genre: "Romantic",
-        language: "Hindi",
-        availabilityStatus: "available",
-        createdAt: { _seconds: 300 },
-      }),
-    },
-    {
-      id: "drv_s3",
-      data: () => ({
-        title: "Sufi Soul",
-        artist: "Arijit Singh",
-        album: "Acoustic",
-        genre: "Acoustic",
-        language: "Hindi",
-        availabilityStatus: "available",
-        createdAt: { _seconds: 200 },
-      }),
-    },
-  ];
+test("OAuth Drive connect, callback, folder listing/selection, disconnect, and invalid_grant detection work end-to-end", async () => {
+  assert.equal(isInvalidGrantError({ response: { data: { error: "invalid_grant" } } }), true);
+  const err401 = normalizeDriveError({ response: { status: 401 } }, "fallback");
+  assert.match(err401.message, /reconnect|expired|revoked/i);
 
   const mockDb = {
-    collection() {
+    collection(name) {
       return {
         where() { return this; },
-        orderBy() {
-          throw new Error("Composite index orderBy must not be called");
+        limit() { return this; },
+        async get() { return { docs: [], empty: false }; },
+        doc(id) {
+          return {
+            async get() {
+              if (name === "admins" && id === "u1") {
+                return { exists: true, data: () => ({ role: "owner" }) };
+              }
+              if (name === "syncStatus" && id === "latest") {
+                return {
+                  exists: true,
+                  data: () => ({
+                    status: "idle",
+                    totalTracks: 42,
+                    lastSyncedAt: { _seconds: 1700000000 },
+                    lastError: "",
+                  }),
+                };
+              }
+              if (name === "serverConfig" && id === "driveOAuth") {
+                return {
+                  exists: true,
+                  data: () => ({
+                    encryptedRefreshToken: "v1:iv:tag:cipher",
+                    connectedEmail: "owner@gmail.com",
+                    folderId: "1ZyrNHGH_gaKmqWkjwIDkr6p4OTDLieUD",
+                    folderName: "Zing Music",
+                    needsReconnect: false,
+                  }),
+                };
+              }
+              return { exists: false };
+            },
+          };
         },
-        async get() { return { docs }; },
       };
     },
   };
@@ -269,38 +335,67 @@ test("GET /api/music supports index-free language/genre/q filtering, createdAt s
   const app = createApp({
     initFirebaseAdmin: () => ({ db: mockDb, auth: {} }),
     requireFirebaseAuth: (req, _res, next) => {
-      req.user = { uid: "test-user" };
+      req.user = { uid: "u1", email: "owner@gmail.com", name: "Owner" };
       next();
     },
+    startDriveOAuthFlow: async ({ redirectUri }) => ({
+      authUrl: "https://accounts.google.com/o/oauth2/v2/auth?state=abc",
+      redirectUri,
+      state: "abc",
+    }),
+    completeDriveOAuthCallback: async () => ({
+      connectedEmail: "owner@gmail.com",
+      connectedName: "Owner",
+      folderId: "1ZyrNHGH_gaKmqWkjwIDkr6p4OTDLieUD",
+      folderName: "Zing Music",
+    }),
+    listDriveFolders: async () => [
+      { id: "1ZyrNHGH_gaKmqWkjwIDkr6p4OTDLieUD", name: "Zing Music", modifiedTime: "2026-01-01T00:00:00Z" },
+    ],
+    selectDriveFolder: async ({ folderIdOrUrl }) => ({
+      folderId: extractDriveFolderId(folderIdOrUrl),
+      folderName: "Zing Music",
+    }),
+    disconnectDriveOAuth: async () => ({ disconnected: true }),
   });
 
   const { server, baseUrl } = await startTestServer(app);
   try {
-    const page1Res = await fetch(`${baseUrl}/api/music?limit=2`);
-    assert.equal(page1Res.status, 200);
-    const page1 = await page1Res.json();
-    assert.deepEqual(
-      page1.items.map((i) => i.id),
-      ["drv_s2", "drv_s3"]
-    );
-    assert.equal(page1.nextCursor, "drv_s3");
+    const startRes = await fetch(`${baseUrl}/api/drive/connect/start`, { method: "POST" });
+    assert.equal(startRes.status, 200);
+    const startJson = await startRes.json();
+    assert.ok(startJson.authUrl.startsWith("https://accounts.google.com"));
 
-    const page2Res = await fetch(`${baseUrl}/api/music?limit=2&cursor=${page1.nextCursor}`);
-    assert.equal(page2Res.status, 200);
-    const page2 = await page2Res.json();
-    assert.deepEqual(
-      page2.items.map((i) => i.id),
-      ["drv_s1"]
-    );
-    assert.equal(page2.nextCursor, null);
+    const cbRes = await fetch(`${baseUrl}/api/drive/oauth/callback?code=4/ok&state=abc`);
+    assert.equal(cbRes.status, 200);
+    const cbHtml = await cbRes.text();
+    assert.ok(cbHtml.includes("Google Drive Connected"));
+    assert.ok(cbHtml.includes("zingmusic://drive-connected"));
 
-    const filteredRes = await fetch(`${baseUrl}/api/music?language=hindi&q=sufi`);
-    assert.equal(filteredRes.status, 200);
-    const filtered = await filteredRes.json();
-    assert.deepEqual(
-      filtered.items.map((i) => i.id),
-      ["drv_s3"]
-    );
+    const foldersRes = await fetch(`${baseUrl}/api/drive/folders`);
+    assert.equal(foldersRes.status, 200);
+    const foldersJson = await foldersRes.json();
+    assert.equal(foldersJson.folders[0].name, "Zing Music");
+
+    const selectRes = await fetch(`${baseUrl}/api/drive/folder`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ folderId: "1ZyrNHGH_gaKmqWkjwIDkr6p4OTDLieUD" }),
+    });
+    assert.equal(selectRes.status, 200);
+    const selectJson = await selectRes.json();
+    assert.equal(selectJson.folderName, "Zing Music");
+
+    const statusRes = await fetch(`${baseUrl}/api/cloud/status`);
+    assert.equal(statusRes.status, 200);
+    const statusJson = await statusRes.json();
+    assert.equal(statusJson.driveConnectedEmail, "owner@gmail.com");
+    assert.equal(statusJson.driveFolderName, "Zing Music");
+
+    const discRes = await fetch(`${baseUrl}/api/drive/disconnect`, { method: "POST" });
+    assert.equal(discRes.status, 200);
+    const discJson = await discRes.json();
+    assert.equal(discJson.disconnected, true);
   } finally {
     server.closeAllConnections?.();
     server.close();

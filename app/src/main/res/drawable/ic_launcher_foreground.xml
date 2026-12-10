@@ -3,6 +3,6 @@
     <item
         android:width="66dp"
         android:height="66dp"
-        android:drawable="@drawable/img_zing_logo_1796882249518"
+        android:drawable="@drawable/img_zing_brand_logo_1796888011161"
         android:gravity="center" />
 </layer-list>

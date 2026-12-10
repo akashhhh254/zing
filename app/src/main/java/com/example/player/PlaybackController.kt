@@ -124,7 +124,7 @@ class PlaybackController(
                 PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT ->
                     "Network connection interrupted. Check internet or play downloaded/local tracks."
                 PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS ->
-                    "Unable to stream track from backend. Check backend deployment and permissions."
+                    "Unable to stream this track right now. Check your cloud connection and try again."
                 PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND ->
                     "Audio file could not be located."
                 else -> "Playback error occurred. Please try another track."
@@ -146,16 +146,20 @@ class PlaybackController(
                 val controller = future.get()
                 mediaController = controller
                 controller.addListener(playerListener)
-                val repeatMapped = when (controller.repeatMode) {
-                    Player.REPEAT_MODE_ALL -> RepeatModeState.ALL
-                    Player.REPEAT_MODE_ONE -> RepeatModeState.ONE
-                    else -> RepeatModeState.OFF
-                }
-                _state.update {
-                    it.copy(
-                        shuffleEnabled = controller.shuffleModeEnabled,
-                        repeatMode = repeatMapped
-                    )
+                scope.launch {
+                    val prefs = repository.preferencesStore.prefsFlow.first()
+                    controller.shuffleModeEnabled = prefs.shuffleEnabled
+                    controller.repeatMode = when (prefs.repeatMode) {
+                        RepeatModeState.ALL -> Player.REPEAT_MODE_ALL
+                        RepeatModeState.ONE -> Player.REPEAT_MODE_ONE
+                        RepeatModeState.OFF -> Player.REPEAT_MODE_OFF
+                    }
+                    _state.update {
+                        it.copy(
+                            shuffleEnabled = prefs.shuffleEnabled,
+                            repeatMode = prefs.repeatMode
+                        )
+                    }
                 }
                 pendingPlayRequest?.let { req ->
                     pendingPlayRequest = null
@@ -204,7 +208,7 @@ class PlaybackController(
                     targetSong,
                     resolvedPairs.map { it.first },
                     startIndex,
-                    "Streaming backend URL is not configured. Add ZING_BACKEND_URL in AI Studio Secrets or play Local Music."
+                    "Music Cloud is not connected yet. Play Local Music or Downloaded tracks offline."
                 )
                 return
             }
@@ -243,20 +247,7 @@ class PlaybackController(
         queueSongs = playablePairs.map { it.first }
 
         val mediaItems = playablePairs.map { (track, uri) ->
-            val metadata = MediaMetadata.Builder()
-                .setTitle(track.title)
-                .setDisplayTitle(track.title)
-                .setSubtitle(track.artist)
-                .setArtist(track.artist)
-                .setAlbumTitle(track.album)
-                .setArtworkUri(track.artworkUrl.takeIf { it.isNotBlank() }?.let { Uri.parse(it) })
-                .setExtras(Bundle().apply { putString("songId", track.id) })
-                .build()
-            MediaItem.Builder()
-                .setMediaId(track.id)
-                .setUri(uri!!)
-                .setMediaMetadata(metadata)
-                .build()
+            buildMediaItem(track, uri!!)
         }
 
         val controller = mediaController
@@ -375,17 +366,98 @@ class PlaybackController(
         }
     }
 
+    private fun buildMediaItem(track: Song, uri: Uri): MediaItem {
+        val artUri = when {
+            track.artworkUrl.startsWith("/api/") && BackendClientFactory.isBackendConfigured ->
+                Uri.parse("${BackendClientFactory.backendBaseUrl}${track.artworkUrl}")
+            track.artworkUrl.isNotBlank() -> Uri.parse(track.artworkUrl)
+            else -> null
+        }
+        val metadata = MediaMetadata.Builder()
+            .setTitle(track.title)
+            .setDisplayTitle(track.title)
+            .setSubtitle(track.artist)
+            .setArtist(track.artist)
+            .setAlbumTitle(track.album)
+            .setArtworkUri(artUri)
+            .setExtras(Bundle().apply { putString("songId", track.id) })
+            .build()
+        return MediaItem.Builder()
+            .setMediaId(track.id)
+            .setUri(uri)
+            .setMediaMetadata(metadata)
+            .build()
+    }
+
+    fun playNext(song: Song, downloadedMap: Map<String, String> = emptyMap()) {
+        val controller = mediaController
+        if (controller == null || queueSongs.isEmpty()) {
+            playSong(song, listOf(song), downloadedMap)
+            return
+        }
+        scope.launch {
+            val prefs = repository.preferencesStore.prefsFlow.first()
+            val offlinePath = downloadedMap[song.id] ?: song.localFilePath
+            val resolvedSong = if (offlinePath.isNotBlank() && File(offlinePath).exists()) {
+                song.copy(localFilePath = offlinePath, source = SongSource.DOWNLOADED)
+            } else song
+            val uri = resolvePlayableUri(resolvedSong, prefs.audioQuality) ?: return@launch
+            val insertAt = (controller.currentMediaItemIndex + 1).coerceIn(0, queueSongs.size)
+            val mutableQueue = queueSongs.toMutableList()
+            mutableQueue.add(insertAt, resolvedSong)
+            queueSongs = mutableQueue
+            controller.addMediaItem(insertAt, buildMediaItem(resolvedSong, uri))
+            _state.update { it.copy(queue = queueSongs) }
+        }
+    }
+
+    fun removeFromQueue(index: Int) {
+        val controller = mediaController ?: return
+        if (index !in queueSongs.indices || queueSongs.size <= 1) return
+        val mutableQueue = queueSongs.toMutableList()
+        mutableQueue.removeAt(index)
+        queueSongs = mutableQueue
+        controller.removeMediaItem(index)
+        val newIndex = controller.currentMediaItemIndex.coerceIn(0, queueSongs.lastIndex)
+        _state.update {
+            it.copy(
+                queue = queueSongs,
+                currentIndex = newIndex,
+                currentSong = queueSongs.getOrNull(newIndex)
+            )
+        }
+    }
+
+    fun retryCurrent(downloadedMap: Map<String, String> = emptyMap()) {
+        val current = _state.value.currentSong ?: return
+        val queue = _state.value.queue.ifEmpty { listOf(current) }
+        playSong(current, queue, downloadedMap)
+    }
+
     fun toggleShuffle() {
         val controller = mediaController ?: return
-        controller.shuffleModeEnabled = !controller.shuffleModeEnabled
+        val next = !controller.shuffleModeEnabled
+        controller.shuffleModeEnabled = next
+        scope.launch {
+            repository.preferencesStore.setShuffleEnabled(next)
+        }
     }
 
     fun cycleRepeatMode() {
         val controller = mediaController ?: return
-        controller.repeatMode = when (controller.repeatMode) {
+        val nextPlayerMode = when (controller.repeatMode) {
             Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL
             Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE
             else -> Player.REPEAT_MODE_OFF
+        }
+        controller.repeatMode = nextPlayerMode
+        val mapped = when (nextPlayerMode) {
+            Player.REPEAT_MODE_ALL -> RepeatModeState.ALL
+            Player.REPEAT_MODE_ONE -> RepeatModeState.ONE
+            else -> RepeatModeState.OFF
+        }
+        scope.launch {
+            repository.preferencesStore.setRepeatMode(mapped)
         }
     }
 

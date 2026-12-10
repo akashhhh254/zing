@@ -1,7 +1,9 @@
 package com.example
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -9,20 +11,26 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -44,11 +52,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
@@ -70,6 +82,8 @@ import com.example.navigation.MainRoute
 import com.example.player.PlaybackController
 import com.example.ui.components.AddToPlaylistSheet
 import com.example.ui.components.MiniPlayerBar
+import com.example.ui.components.ProvideZingImageLoader
+import com.example.ui.components.ZingBrandLogo
 import com.example.ui.screens.AdminCatalogScreen
 import com.example.ui.screens.AlbumDetailsScreen
 import com.example.ui.screens.AllSongsScreen
@@ -83,6 +97,7 @@ import com.example.ui.screens.HomeDashboardScreen
 import com.example.ui.screens.LibraryHubScreen
 import com.example.ui.screens.LikedSongsScreen
 import com.example.ui.screens.LocalMusicScreen
+import com.example.ui.screens.OnboardingScreen
 import com.example.ui.screens.PlaylistDetailsScreen
 import com.example.ui.screens.PlaylistsScreen
 import com.example.ui.screens.SearchResultsScreen
@@ -94,7 +109,9 @@ import com.example.ui.screens.SplashScreen
 import com.example.ui.screens.SynchronizedLyricsScreen
 import com.example.ui.screens.UserProfileScreen
 import com.example.ui.screens.WelcomeScreen
+import com.example.ui.theme.ZingGold
 import com.example.ui.theme.ZingMusicTheme
+import com.example.ui.theme.ZingObsidian
 import com.example.viewmodel.MainViewModel
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseUser
@@ -105,7 +122,9 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
-            ZingMusicAppRoot()
+            ProvideZingImageLoader {
+                ZingMusicAppRoot()
+            }
         }
     }
 }
@@ -143,7 +162,7 @@ private fun AuthNavGraph() {
             WelcomeScreen(
                 onNavigateSignIn = { navController.navigate(AuthRoute.SignIn) },
                 onNavigateSignUp = { navController.navigate(AuthRoute.SignUp) },
-                onAuthSuccess = { /* authStateFlow switches to authenticated shell */ }
+                onAuthSuccess = { /* authStateFlow transitions automatically */ }
             )
         }
         composable<AuthRoute.SignIn> {
@@ -195,6 +214,8 @@ private fun AuthenticatedZingShell(user: FirebaseUser) {
         }
     )
 
+    val onboardingCompleted by viewModel.onboardingCompleted.collectAsStateWithLifecycle()
+
     // Graceful runtime notification permission request on Android 13+ for foreground playback controls
     var askedNotificationPermission by rememberSaveable { mutableStateOf(false) }
     val notifLauncher = rememberLauncherForActivityResult(
@@ -213,6 +234,39 @@ private fun AuthenticatedZingShell(user: FirebaseUser) {
                 notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
             }
         }
+    }
+
+    if (onboardingCompleted == null) {
+        ZingMusicTheme(darkTheme = true) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(ZingObsidian),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(16.dp)
+                ) {
+                    ZingBrandLogo(size = 72.dp, cornerRadius = 18.dp)
+                    CircularProgressIndicator(modifier = Modifier.size(24.dp), strokeWidth = 2.dp, color = ZingGold)
+                }
+            }
+        }
+        return
+    }
+
+    if (onboardingCompleted == false) {
+        ZingMusicTheme(darkTheme = true) {
+            OnboardingScreen(
+                initialDisplayName = user.displayName?.ifBlank { null } ?: "Zing Listener",
+                email = user.email ?: "",
+                onCompleteOnboarding = { name, quality, downloadWifi ->
+                    viewModel.completeOnboarding(name, quality, downloadWifi)
+                }
+            )
+        }
+        return
     }
 
     val localPrefs by viewModel.localPrefs.collectAsStateWithLifecycle()
@@ -234,9 +288,32 @@ private fun AuthenticatedZingShell(user: FirebaseUser) {
     val adminCatalog by viewModel.adminCatalog.collectAsStateWithLifecycle()
     val syncStatus by viewModel.syncStatus.collectAsStateWithLifecycle()
     val isSyncingDrive by viewModel.isSyncingDrive.collectAsStateWithLifecycle()
+    val isConnectingDrive by viewModel.isConnectingDrive.collectAsStateWithLifecycle()
+    val driveFolders by viewModel.driveFolders.collectAsStateWithLifecycle()
+    val isLoadingDriveFolders by viewModel.isLoadingDriveFolders.collectAsStateWithLifecycle()
     val canLoadMoreCatalog by viewModel.canLoadMoreCatalog.collectAsStateWithLifecycle()
     val isLoadingMoreCatalog by viewModel.isLoadingMoreCatalog.collectAsStateWithLifecycle()
     val snackbarMessage by viewModel.snackbarMessage.collectAsStateWithLifecycle()
+
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                viewModel.refreshBackendHealth(silent = true)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    val launchExternalAuthUrl: (String) -> Unit = { url ->
+        runCatching {
+            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
+            context.startActivity(intent)
+        }.onFailure {
+            viewModel.showMessage("No browser found to open Google Drive authorization.")
+        }
+    }
 
     val downloadsMap = remember(downloadsList) { downloadsList.associateBy { it.songId } }
 
@@ -321,6 +398,9 @@ private fun AuthenticatedZingShell(user: FirebaseUser) {
                             containerColor = MaterialTheme.colorScheme.surface,
                             modifier = Modifier.statusBarsPadding()
                         ) {
+                            Spacer(Modifier.height(12.dp))
+                            ZingBrandLogo(size = 38.dp, cornerRadius = 10.dp)
+                            Spacer(Modifier.height(16.dp))
                             NavigationRailItem(
                                 selected = currentDestination?.hasRoute<MainRoute.Home>() == true,
                                 onClick = { navigateTab(MainRoute.Home) },
@@ -372,6 +452,7 @@ private fun AuthenticatedZingShell(user: FirebaseUser) {
                                     onAddToPlaylist = { pendingPlaylistSong = it },
                                     onDownloadSong = { viewModel.downloadSong(it) },
                                     onRemoveDownload = { viewModel.removeDownload(it) },
+                                    onOpenSearch = { navigateTab(MainRoute.Search) },
                                     onOpenAllSongs = { navController.navigate(MainRoute.AllSongs) },
                                     onOpenCloudMusic = { navController.navigate(MainRoute.CloudMusic) },
                                     onOpenDownloadedSongs = { navController.navigate(MainRoute.DownloadedSongs) },
@@ -389,7 +470,8 @@ private fun AuthenticatedZingShell(user: FirebaseUser) {
                                         navController.navigate(MainRoute.SearchResults(genre))
                                     },
                                     onOpenProfile = { navController.navigate(MainRoute.UserProfile) },
-                                    onOpenSettings = { navController.navigate(MainRoute.Settings) }
+                                    onOpenSettings = { navController.navigate(MainRoute.Settings) },
+                                    onRefreshBackend = { viewModel.refreshBackendHealth(silent = false) }
                                 )
                             }
 
@@ -606,6 +688,7 @@ private fun AuthenticatedZingShell(user: FirebaseUser) {
                             composable<MainRoute.FullPlayer> {
                                 FullPlayerScreen(
                                     playbackState = playbackState,
+                                    audioQuality = localPrefs.audioQuality,
                                     isLiked = playbackState.currentSong?.let { likedSongIds.contains(it.id) } ?: false,
                                     downloadEntity = playbackState.currentSong?.let { downloadsMap[it.id] },
                                     onBack = { navController.popBackStack() },
@@ -620,6 +703,8 @@ private fun AuthenticatedZingShell(user: FirebaseUser) {
                                     onDownload = { viewModel.downloadSong(it) },
                                     onOpenLyrics = { navController.navigate(MainRoute.Lyrics) },
                                     onSelectQueueItem = { item -> viewModel.playSong(item, playbackState.queue) },
+                                    onRemoveQueueItem = { idx -> viewModel.removeFromQueue(idx) },
+                                    onRetryPlayback = { viewModel.retryPlayback() },
                                     onDismissError = { playbackController.dismissError() }
                                 )
                             }
@@ -640,12 +725,22 @@ private fun AuthenticatedZingShell(user: FirebaseUser) {
                                     storageStats = storageStats,
                                     backendHealth = backendHealth,
                                     isAdmin = isAdmin,
+                                    isConnectingDrive = isConnectingDrive,
+                                    isSyncingDrive = isSyncingDrive,
+                                    driveFolders = driveFolders,
+                                    isLoadingDriveFolders = isLoadingDriveFolders,
                                     onBack = { navController.popBackStack() },
                                     onUpdateTheme = { viewModel.updatePreferences(themeMode = it) },
                                     onUpdateQuality = { viewModel.updatePreferences(quality = it) },
+                                    onUpdateGapless = { viewModel.updatePreferences(gaplessPlayback = it) },
                                     onUpdateStreamWifi = { viewModel.updatePreferences(streamOnWifiOnly = it) },
                                     onUpdateDownloadWifi = { viewModel.updatePreferences(downloadOnWifiOnly = it) },
                                     onRefreshBackend = { viewModel.refreshBackendHealth(silent = false) },
+                                    onConnectDrive = { viewModel.startDriveConnect(launchExternalAuthUrl) },
+                                    onDisconnectDrive = { viewModel.disconnectDrive() },
+                                    onLoadDriveFolders = { q -> viewModel.loadDriveFolders(q) },
+                                    onSelectDriveFolder = { id -> viewModel.selectDriveFolder(id) },
+                                    onTriggerSync = { viewModel.triggerAdminDriveSync(forceFull = false) },
                                     onClearCache = { viewModel.clearCache() },
                                     onOpenProfile = { navController.navigate(MainRoute.UserProfile) },
                                     onOpenDownloadManager = { navController.navigate(MainRoute.DownloadManagement) },
@@ -661,6 +756,8 @@ private fun AuthenticatedZingShell(user: FirebaseUser) {
                                     userProfile = userProfile,
                                     emailFallback = user.email ?: "",
                                     photoFallback = user.photoUrl?.toString() ?: "",
+                                    accountCreatedMs = user.metadata?.creationTimestamp ?: 0L,
+                                    providerLabel = AuthManager.getPrimaryProviderLabel(user),
                                     likedCount = likedSongs.size,
                                     playlistCount = playlists.size,
                                     downloadedCount = storageStats.downloadedCount,
@@ -686,8 +783,15 @@ private fun AuthenticatedZingShell(user: FirebaseUser) {
                                 AdminCatalogScreen(
                                     catalog = adminCatalog,
                                     syncStatus = syncStatus,
+                                    backendHealth = backendHealth,
                                     isSyncing = isSyncingDrive,
+                                    isConnectingDrive = isConnectingDrive,
+                                    driveFolders = driveFolders,
+                                    isLoadingDriveFolders = isLoadingDriveFolders,
                                     onBack = { navController.popBackStack() },
+                                    onConnectDrive = { viewModel.startDriveConnect(launchExternalAuthUrl) },
+                                    onLoadDriveFolders = { q -> viewModel.loadDriveFolders(q) },
+                                    onSelectDriveFolder = { id -> viewModel.selectDriveFolder(id) },
                                     onTriggerSync = { forceFull -> viewModel.triggerAdminDriveSync(forceFull) },
                                     onUpdateSong = { id, title, artist, album, genre, lang, status ->
                                         viewModel.updateAdminSongMetadata(id, title, artist, album, genre, lang, status)

@@ -1,6 +1,13 @@
 package com.example.ui.components
 
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -17,8 +24,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
@@ -26,6 +35,7 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.CloudQueue
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.GraphicEq
@@ -34,9 +44,11 @@ import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -47,28 +59,40 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import coil.ImageLoader
 import coil.compose.AsyncImage
+import coil.request.ImageRequest
+import com.example.R
 import com.example.data.local.DownloadedSongEntity
+import com.example.data.remote.BackendClientFactory
 import com.example.model.Song
 import com.example.model.SongSource
 import com.example.model.UserPlaylistDto
@@ -76,8 +100,35 @@ import com.example.player.PlaybackUiState
 import com.example.ui.theme.ZingBorderSubtle
 import com.example.ui.theme.ZingEmerald
 import com.example.ui.theme.ZingGold
+import com.example.ui.theme.ZingGoldBright
+import com.example.ui.theme.ZingObsidian
 import com.example.ui.theme.ZingSurfaceElevated
 import kotlin.math.abs
+
+val LocalZingImageLoader = staticCompositionLocalOf<ImageLoader?> { null }
+
+@Composable
+fun ProvideZingImageLoader(content: @Composable () -> Unit) {
+    val context = LocalContext.current.applicationContext
+    val imageLoader = remember(context) {
+        ImageLoader.Builder(context)
+            .okHttpClient { BackendClientFactory.createAuthorizedOkHttpClient() }
+            .crossfade(true)
+            .build()
+    }
+    CompositionLocalProvider(LocalZingImageLoader provides imageLoader) {
+        content()
+    }
+}
+
+fun resolveArtworkUrl(rawUrl: String): String {
+    val trimmed = rawUrl.trim()
+    if (trimmed.isEmpty()) return ""
+    if (trimmed.startsWith("/api/") && BackendClientFactory.isBackendConfigured) {
+        return "${BackendClientFactory.backendBaseUrl}$trimmed"
+    }
+    return trimmed
+}
 
 fun formatDuration(ms: Long): String {
     if (ms <= 0L) return "0:00"
@@ -105,6 +156,28 @@ fun formatBytes(bytes: Long): String {
 }
 
 @Composable
+fun ZingBrandLogo(
+    size: Dp = 44.dp,
+    cornerRadius: Dp = 12.dp,
+    withGoldBorder: Boolean = true,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        modifier = modifier.size(size),
+        shape = RoundedCornerShape(cornerRadius),
+        color = Color(0xFF0C1013),
+        border = if (withGoldBorder) BorderStroke(1.dp, ZingGold.copy(alpha = 0.45f)) else null
+    ) {
+        Image(
+            painter = painterResource(id = R.drawable.img_zing_brand_logo_1796888011161),
+            contentDescription = "Zing Music emblem",
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxSize()
+        )
+    }
+}
+
+@Composable
 fun ArtworkTile(
     artworkUrl: String,
     title: String,
@@ -113,12 +186,16 @@ fun ArtworkTile(
     isPlaying: Boolean = false,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
+    val customLoader = LocalZingImageLoader.current
+    val resolvedUrl = remember(artworkUrl) { resolveArtworkUrl(artworkUrl) }
+
     val paletteSeed = remember(title) {
         val palettes = listOf(
-            listOf(Color(0xFF23293A), Color(0xFF131722)),
-            listOf(Color(0xFF2D2418), Color(0xFF17130D)),
-            listOf(Color(0xFF1A292E), Color(0xFF0F181C)),
-            listOf(Color(0xFF2B1F2D), Color(0xFF161018))
+            listOf(Color(0xFF23293A), Color(0xFF11151E)),
+            listOf(Color(0xFF2D2315), Color(0xFF14100B)),
+            listOf(Color(0xFF18282E), Color(0xFF0E161A)),
+            listOf(Color(0xFF2A1E2B), Color(0xFF140E16))
         )
         palettes[abs(title.hashCode()) % palettes.size]
     }
@@ -128,7 +205,7 @@ fun ArtworkTile(
             .size(size)
             .clip(RoundedCornerShape(cornerRadius))
             .background(Brush.linearGradient(paletteSeed))
-            .border(0.75.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.6f), RoundedCornerShape(cornerRadius)),
+            .border(0.75.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.55f), RoundedCornerShape(cornerRadius)),
         contentAlignment = Alignment.Center
     ) {
         Icon(
@@ -137,26 +214,42 @@ fun ArtworkTile(
             tint = ZingGold.copy(alpha = 0.72f),
             modifier = Modifier.size(size * 0.42f)
         )
-        if (artworkUrl.isNotBlank()) {
-            AsyncImage(
-                model = artworkUrl,
-                contentDescription = title,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize()
-            )
+        if (resolvedUrl.isNotBlank()) {
+            val request = remember(resolvedUrl) {
+                ImageRequest.Builder(context)
+                    .data(resolvedUrl)
+                    .crossfade(true)
+                    .build()
+            }
+            if (customLoader != null) {
+                AsyncImage(
+                    model = request,
+                    imageLoader = customLoader,
+                    contentDescription = title,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+            } else {
+                AsyncImage(
+                    model = request,
+                    contentDescription = title,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
         }
         if (isPlaying) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Color.Black.copy(alpha = 0.45f)),
+                    .background(Color.Black.copy(alpha = 0.52f)),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = Icons.Rounded.GraphicEq,
                     contentDescription = "Now playing",
-                    tint = ZingGold,
-                    modifier = Modifier.size(size * 0.45f)
+                    tint = ZingGoldBright,
+                    modifier = Modifier.size(size * 0.46f)
                 )
             }
         }
@@ -166,6 +259,7 @@ fun ArtworkTile(
 @Composable
 fun SectionHeader(
     title: String,
+    subtitle: String? = null,
     actionLabel: String? = null,
     onActionClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier
@@ -177,14 +271,24 @@ fun SectionHeader(
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(
-            text = title,
-            style = MaterialTheme.typography.titleLarge,
-            color = MaterialTheme.colorScheme.onBackground,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f)
-        )
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleLarge,
+                color = MaterialTheme.colorScheme.onBackground,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (!subtitle.isNullOrBlank()) {
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
         if (actionLabel != null && onActionClick != null) {
             TextButton(onClick = onActionClick) {
                 Text(
@@ -226,8 +330,8 @@ fun SongRow(
         ArtworkTile(
             artworkUrl = song.artworkUrl,
             title = song.title,
-            size = 52.dp,
-            cornerRadius = 8.dp,
+            size = 54.dp,
+            cornerRadius = 10.dp,
             isPlaying = isPlaying
         )
         Spacer(Modifier.width(14.dp))
@@ -239,12 +343,22 @@ fun SongRow(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
-            Spacer(Modifier.height(2.dp))
+            Spacer(Modifier.height(3.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 SourceBadgeIcon(song = song, downloadEntity = downloadEntity)
                 Spacer(Modifier.width(6.dp))
                 Text(
-                    text = "${song.artist} • ${formatDuration(song.durationMs)}",
+                    text = buildString {
+                        append(song.artist)
+                        if (song.durationMs > 0L) {
+                            append(" • ")
+                            append(formatDuration(song.durationMs))
+                        }
+                        if (song.language.isNotBlank() && song.language != "Other") {
+                            append(" • ")
+                            append(song.language)
+                        }
+                    },
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
@@ -252,11 +366,11 @@ fun SongRow(
                 )
             }
             if (downloadEntity?.status == "DOWNLOADING") {
-                Spacer(Modifier.height(4.dp))
+                Spacer(Modifier.height(5.dp))
                 LinearProgressIndicator(
                     progress = { (downloadEntity.progressPercent / 100f).coerceIn(0f, 1f) },
                     modifier = Modifier
-                        .fillMaxWidth(0.7f)
+                        .fillMaxWidth(0.75f)
                         .height(3.dp),
                     color = MaterialTheme.colorScheme.primary
                 )
@@ -347,7 +461,7 @@ fun SourceBadgeIcon(song: Song, downloadEntity: DownloadedSongEntity?) {
         song.source == SongSource.LOCAL ->
             Triple(Icons.Rounded.PhoneAndroid, MaterialTheme.colorScheme.secondary, "Device audio")
         else ->
-            Triple(Icons.Rounded.CloudQueue, MaterialTheme.colorScheme.onSurfaceVariant, "Zing Cloud")
+            Triple(Icons.Rounded.CloudQueue, ZingGold, "Zing Cloud")
     }
     Icon(
         imageVector = icon,
@@ -376,10 +490,10 @@ fun MiniPlayerBar(
             .padding(horizontal = 12.dp, vertical = 6.dp)
             .clickable(onClick = onOpenFullPlayer)
             .testTag("mini_player_bar"),
-        shape = RoundedCornerShape(14.dp),
+        shape = RoundedCornerShape(16.dp),
         color = ZingSurfaceElevated,
-        border = BorderStroke(0.75.dp, ZingBorderSubtle),
-        tonalElevation = 6.dp
+        border = BorderStroke(0.75.dp, ZingGold.copy(alpha = 0.25f)),
+        tonalElevation = 8.dp
     ) {
         Column {
             Row(
@@ -391,18 +505,24 @@ fun MiniPlayerBar(
                 ArtworkTile(
                     artworkUrl = song.artworkUrl,
                     title = song.title,
-                    size = 44.dp,
-                    cornerRadius = 8.dp
+                    size = 46.dp,
+                    cornerRadius = 10.dp,
+                    isPlaying = playbackState.isPlaying
                 )
                 Spacer(Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = song.title,
-                        style = MaterialTheme.typography.titleSmall,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        ZingBrandLogo(size = 14.dp, cornerRadius = 4.dp, withGoldBorder = false)
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = song.title,
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Spacer(Modifier.height(2.dp))
                     Text(
                         text = song.artist,
                         style = MaterialTheme.typography.bodySmall,
@@ -427,7 +547,7 @@ fun MiniPlayerBar(
                         Icon(
                             imageVector = if (playbackState.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                             contentDescription = if (playbackState.isPlaying) "Pause" else "Play",
-                            tint = MaterialTheme.colorScheme.onSurface
+                            tint = ZingGoldBright
                         )
                     }
                 }
@@ -448,26 +568,79 @@ fun MiniPlayerBar(
                     .fillMaxWidth()
                     .height(2.5.dp),
                 color = MaterialTheme.colorScheme.primary,
-                trackColor = MaterialTheme.colorScheme.outlineVariant
+                trackColor = ZingBorderSubtle
             )
         }
     }
 }
 
 @Composable
+fun LoadingSkeletonList(count: Int = 4, modifier: Modifier = Modifier) {
+    val transition = rememberInfiniteTransition(label = "skeleton")
+    val pulse by transition.animateFloat(
+        initialValue = 0.25f,
+        targetValue = 0.6f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(900, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "skeleton_alpha"
+    )
+    Column(
+        modifier = modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        repeat(count) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .alpha(pulse),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(54.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(MaterialTheme.colorScheme.surfaceVariant)
+                )
+                Spacer(Modifier.width(14.dp))
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(0.65f)
+                            .height(14.dp)
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(MaterialTheme.colorScheme.surfaceVariant)
+                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(0.4f)
+                            .height(10.dp)
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(MaterialTheme.colorScheme.surfaceVariant)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
 fun EmptyStatePanel(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    icon: ImageVector,
     title: String,
     subtitle: String,
     actionLabel: String? = null,
     onActionClick: (() -> Unit)? = null,
+    secondaryActionLabel: String? = null,
+    onSecondaryActionClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     Surface(
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 20.dp, vertical = 12.dp),
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(18.dp),
         color = MaterialTheme.colorScheme.surface,
         border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant)
     ) {
@@ -477,7 +650,7 @@ fun EmptyStatePanel(
         ) {
             Box(
                 modifier = Modifier
-                    .size(52.dp)
+                    .size(56.dp)
                     .clip(CircleShape)
                     .background(MaterialTheme.colorScheme.primaryContainer),
                 contentAlignment = Alignment.Center
@@ -486,7 +659,7 @@ fun EmptyStatePanel(
                     imageVector = icon,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(26.dp)
+                    modifier = Modifier.size(28.dp)
                 )
             }
             Spacer(Modifier.height(14.dp))
@@ -494,22 +667,134 @@ fun EmptyStatePanel(
                 text = title,
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurface
+                color = MaterialTheme.colorScheme.onSurface,
+                textAlign = TextAlign.Center
             )
             Spacer(Modifier.height(6.dp))
             Text(
                 text = subtitle,
                 style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center
             )
-            if (actionLabel != null && onActionClick != null) {
-                Spacer(Modifier.height(16.dp))
-                Button(onClick = onActionClick) {
-                    Text(actionLabel)
+            if ((actionLabel != null && onActionClick != null) || (secondaryActionLabel != null && onSecondaryActionClick != null)) {
+                Spacer(Modifier.height(18.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (actionLabel != null && onActionClick != null) {
+                        Button(
+                            onClick = onActionClick,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = MaterialTheme.colorScheme.primary,
+                                contentColor = ZingObsidian
+                            )
+                        ) {
+                            Text(actionLabel)
+                        }
+                    }
+                    if (secondaryActionLabel != null && onSecondaryActionClick != null) {
+                        OutlinedButton(onClick = onSecondaryActionClick) {
+                            Text(secondaryActionLabel)
+                        }
+                    }
                 }
             }
         }
     }
+}
+
+@Composable
+fun ErrorStatePanel(
+    title: String,
+    message: String,
+    onRetry: (() -> Unit)? = null,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp, vertical = 10.dp),
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.error.copy(alpha = 0.1f),
+        border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.45f))
+    ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Rounded.ErrorOutline, null, tint = MaterialTheme.colorScheme.error)
+                Spacer(Modifier.width(10.dp))
+                Text(title, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.error)
+            }
+            Spacer(Modifier.height(6.dp))
+            Text(message, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurface)
+            if (onRetry != null) {
+                Spacer(Modifier.height(10.dp))
+                OutlinedButton(onClick = onRetry) {
+                    Icon(Icons.Rounded.Refresh, null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Retry")
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun LegalDocumentDialog(
+    title: String,
+    bodyParagraphs: List<Pair<String, String>>,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                ZingBrandLogo(size = 28.dp, cornerRadius = 7.dp)
+                Spacer(Modifier.width(10.dp))
+                Text(title, style = MaterialTheme.typography.titleLarge)
+            }
+        },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                bodyParagraphs.forEach { (heading, content) ->
+                    Column {
+                        Text(
+                            text = heading,
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        Spacer(Modifier.height(3.dp))
+                        Text(
+                            text = content,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(onClick = onDismiss) {
+                Text("Close")
+            }
+        }
+    )
+}
+
+object ZingLegalCopy {
+    val privacyPolicy = listOf(
+        "Account Information" to "Zing Music uses Firebase Authentication to verify your identity and store your profile name, email address, and avatar URL securely within your private user document.",
+        "Listening & Library Data" to "Your liked songs, playlists, recently played history, search history, and playback preferences are scoped exclusively to your authenticated account ID and protected by Firestore security rules.",
+        "Cloud Music & Local Audio" to "Cloud tracks are streamed exclusively from the Zing Music backend using authenticated sessions. Audio files scanned from your device stay strictly on your device and are never uploaded.",
+        "Account Controls" to "You may update your profile, clear temporary cache, delete downloaded tracks, or sign out at any time from Settings or Profile."
+    )
+
+    val termsAndConditions = listOf(
+        "Licensed & Authorized Content" to "Zing Music streams music solely from the application owner's authorized catalog and synchronized lyrics sources alongside your personal device audio.",
+        "Acceptable Use" to "Offline downloads are stored inside private app storage for personal playback within Zing Music. Automated scraping, redistribution, or bypassing authorization tokens is prohibited.",
+        "Service Availability" to "Cloud streaming requires a configured Zing Music backend and active network connection. Local device tracks and downloaded audio remain playable offline."
+    )
 }
 
 @Composable

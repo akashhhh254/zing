@@ -31,6 +31,7 @@ import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -52,9 +53,13 @@ import androidx.core.content.ContextCompat
 import com.example.data.local.DownloadedSongEntity
 import com.example.model.Song
 import com.example.model.StorageStats
+import com.example.ui.components.ArtworkTile
 import com.example.ui.components.EmptyStatePanel
 import com.example.ui.components.SongRow
 import com.example.ui.components.formatBytes
+import com.example.ui.theme.ZingEmerald
+import com.example.ui.theme.ZingGold
+import com.example.ui.theme.ZingGoldBright
 import com.example.viewmodel.HomeFeedData
 
 @Composable
@@ -73,28 +78,39 @@ fun AllSongsScreen(
     onDownloadSong: (Song) -> Unit,
     onRemoveDownload: (String) -> Unit
 ) {
+    var sortMode by remember { mutableStateOf(LibrarySortMode.DEFAULT) }
+    val songs = remember(feed.allPlayableSongs, sortMode) {
+        feed.allPlayableSongs.sortedByMode(sortMode)
+    }
+
     Column(modifier = Modifier.fillMaxSize().testTag("all_songs_screen")) {
         SimpleTopBar(title = "All Songs", onBack = onBack)
-        if (feed.allPlayableSongs.isEmpty()) {
+        if (songs.isEmpty()) {
             EmptyStatePanel(
                 icon = Icons.Rounded.LibraryMusic,
                 title = "No songs available yet",
                 subtitle = "Zing cloud catalog tracks and local device audio will appear together here."
             )
         } else {
-            LazyColumn(contentPadding = PaddingValues(bottom = 140.dp)) {
+            LazyColumn(contentPadding = PaddingValues(bottom = 148.dp)) {
                 item {
-                    PlayAllBanner(count = feed.allPlayableSongs.size) {
-                        onPlaySong(feed.allPlayableSongs.first(), feed.allPlayableSongs)
-                    }
+                    PlayAllBanner(
+                        count = songs.size,
+                        onPlayAll = { onPlaySong(songs.first(), songs) },
+                        onShuffleAll = {
+                            val shuffled = songs.shuffled()
+                            onPlaySong(shuffled.first(), shuffled)
+                        }
+                    )
+                    SortChipRow(selected = sortMode, onSelect = { sortMode = it })
                 }
-                items(feed.allPlayableSongs, key = { "all_${it.id}" }) { song ->
+                items(songs, key = { "all_${it.id}" }) { song ->
                     SongRow(
                         song = song,
                         isPlaying = currentSongId == song.id,
                         isLiked = likedSongIds.contains(song.id),
                         downloadEntity = downloadsMap[song.id],
-                        onPlayClick = { onPlaySong(song, feed.allPlayableSongs) },
+                        onPlayClick = { onPlaySong(song, songs) },
                         onLikeClick = { onToggleLike(song) },
                         onAddToPlaylistClick = { onAddToPlaylist(song) },
                         onDownloadClick = { onDownloadSong(song) },
@@ -145,20 +161,26 @@ fun CloudMusicScreen(
     onRemoveDownload: (String) -> Unit
 ) {
     var selectedLanguage by remember { mutableStateOf("All") }
-    val languages = listOf("All") + feed.cloudSongs.map { it.language }.distinct().sorted()
-    val filtered = if (selectedLanguage == "All") {
-        feed.cloudSongs
-    } else {
-        feed.cloudSongs.filter { it.language == selectedLanguage }
+    var sortMode by remember { mutableStateOf(LibrarySortMode.DEFAULT) }
+    val languages = remember(feed.cloudSongs) {
+        listOf("All") + feed.cloudSongs.map { it.language }.distinct().sorted()
+    }
+    val filtered = remember(selectedLanguage, sortMode, feed.cloudSongs) {
+        val base = if (selectedLanguage == "All") {
+            feed.cloudSongs
+        } else {
+            feed.cloudSongs.filter { it.language == selectedLanguage }
+        }
+        base.sortedByMode(sortMode)
     }
 
     Column(modifier = Modifier.fillMaxSize().testTag("cloud_music_screen")) {
-        SimpleTopBar(title = "Cloud Music", onBack = onBack)
+        SimpleTopBar(title = "Zing Cloud Catalog", onBack = onBack)
         if (feed.cloudSongs.isEmpty()) {
             EmptyStatePanel(
                 icon = Icons.Rounded.CloudQueue,
-                title = "No cloud tracks synchronized yet",
-                subtitle = "Once Zing Music studio syncs tracks from the company catalog, they will stream here automatically."
+                title = "No cloud songs yet",
+                subtitle = "Connect your Google Drive music folder in Settings to stream your songs with artwork and lyrics."
             )
         } else {
             LazyRow(
@@ -169,15 +191,27 @@ fun CloudMusicScreen(
                     FilterChip(
                         selected = selectedLanguage == lang,
                         onClick = { selectedLanguage = lang },
-                        label = { Text(lang) }
+                        label = { Text(lang) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                            selectedLabelColor = ZingGoldBright
+                        )
                     )
                 }
             }
-            LazyColumn(contentPadding = PaddingValues(bottom = 140.dp)) {
+            LazyColumn(contentPadding = PaddingValues(bottom = 148.dp)) {
                 item {
-                    PlayAllBanner(count = filtered.size) {
-                        if (filtered.isNotEmpty()) onPlaySong(filtered.first(), filtered)
-                    }
+                    PlayAllBanner(
+                        count = filtered.size,
+                        onPlayAll = { if (filtered.isNotEmpty()) onPlaySong(filtered.first(), filtered) },
+                        onShuffleAll = {
+                            if (filtered.isNotEmpty()) {
+                                val shuffled = filtered.shuffled()
+                                onPlaySong(shuffled.first(), shuffled)
+                            }
+                        }
+                    )
+                    SortChipRow(selected = sortMode, onSelect = { sortMode = it })
                 }
                 items(filtered, key = { "cld_${it.id}" }) { song ->
                     SongRow(
@@ -254,6 +288,8 @@ fun LocalMusicScreen(
 
     var selectedTab by remember { mutableStateOf("Songs") }
     var selectedFolder by remember { mutableStateOf<String?>(null) }
+    var sortMode by remember { mutableStateOf(LibrarySortMode.DEFAULT) }
+    val sortedLocal = remember(localSongs, sortMode) { localSongs.sortedByMode(sortMode) }
 
     Column(modifier = Modifier.fillMaxSize().testTag("local_music_screen")) {
         Row(
@@ -263,8 +299,8 @@ fun LocalMusicScreen(
         ) {
             SimpleTopBar(title = "Local Device Music", onBack = onBack)
             if (hasAudioPermission) {
-                IconButton(onClick = onRefreshLocal) {
-                    Icon(Icons.Rounded.Refresh, contentDescription = "Rescan device audio")
+                IconButton(onClick = onRefreshLocal, modifier = Modifier.testTag("local_rescan_button")) {
+                    Icon(Icons.Rounded.Refresh, contentDescription = "Rescan device audio", tint = ZingGold)
                 }
             }
         }
@@ -297,26 +333,36 @@ fun LocalMusicScreen(
                             selectedTab = tab
                             selectedFolder = null
                         },
-                        label = { Text(tab) }
+                        label = { Text(tab) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                            selectedLabelColor = ZingGoldBright
+                        )
                     )
                 }
             }
 
             when (selectedTab) {
                 "Songs" -> {
-                    LazyColumn(contentPadding = PaddingValues(bottom = 140.dp)) {
+                    LazyColumn(contentPadding = PaddingValues(bottom = 148.dp)) {
                         item {
-                            PlayAllBanner(count = localSongs.size) {
-                                onPlaySong(localSongs.first(), localSongs)
-                            }
+                            PlayAllBanner(
+                                count = sortedLocal.size,
+                                onPlayAll = { onPlaySong(sortedLocal.first(), sortedLocal) },
+                                onShuffleAll = {
+                                    val shuffled = sortedLocal.shuffled()
+                                    onPlaySong(shuffled.first(), shuffled)
+                                }
+                            )
+                            SortChipRow(selected = sortMode, onSelect = { sortMode = it })
                         }
-                        items(localSongs, key = { it.id }) { song ->
+                        items(sortedLocal, key = { it.id }) { song ->
                             SongRow(
                                 song = song,
                                 isPlaying = currentSongId == song.id,
                                 isLiked = likedSongIds.contains(song.id),
                                 downloadEntity = downloadsMap[song.id],
-                                onPlayClick = { onPlaySong(song, localSongs) },
+                                onPlayClick = { onPlaySong(song, sortedLocal) },
                                 onLikeClick = { onToggleLike(song) },
                                 onAddToPlaylistClick = { onAddToPlaylist(song) },
                                 onArtistClick = { onOpenArtist(song.artist) },
@@ -326,54 +372,75 @@ fun LocalMusicScreen(
                     }
                 }
                 "Albums" -> {
-                    val albums = localSongs.groupBy { "${it.album}__${it.artist}" }.values.toList()
-                    LazyColumn(contentPadding = PaddingValues(bottom = 140.dp)) {
-                        items(albums) { group ->
+                    val albums = remember(localSongs) {
+                        localSongs.groupBy { "${it.album}__${it.artist}" }.values.toList()
+                    }
+                    LazyColumn(contentPadding = PaddingValues(bottom = 148.dp)) {
+                        items(albums, key = { group -> "l_alb_${group.first().album}_${group.first().artist}" }) { group ->
                             val first = group.first()
                             Surface(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(horizontal = 20.dp, vertical = 6.dp)
                                     .clickable { onOpenAlbum(first.album, first.artist) },
-                                shape = RoundedCornerShape(12.dp),
+                                shape = RoundedCornerShape(14.dp),
                                 color = MaterialTheme.colorScheme.surface,
                                 border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant)
                             ) {
-                                Column(modifier = Modifier.padding(14.dp)) {
-                                    Text(first.album, style = MaterialTheme.typography.titleMedium)
-                                    Text("${first.artist} • ${group.size} tracks", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Row(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    ArtworkTile(first.artworkUrl, first.album, size = 48.dp, cornerRadius = 10.dp)
+                                    Spacer(Modifier.width(12.dp))
+                                    Column {
+                                        Text(first.album, style = MaterialTheme.typography.titleMedium)
+                                        Text("${first.artist} • ${group.size} tracks", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
                                 }
                             }
                         }
                     }
                 }
                 "Artists" -> {
-                    val artists = localSongs.groupBy { it.artist }.entries.toList()
-                    LazyColumn(contentPadding = PaddingValues(bottom = 140.dp)) {
-                        items(artists) { (artist, group) ->
+                    val artists = remember(localSongs) {
+                        localSongs.groupBy { it.artist }.entries.toList()
+                    }
+                    LazyColumn(contentPadding = PaddingValues(bottom = 148.dp)) {
+                        items(artists, key = { (artist, _) -> "l_art_$artist" }) { (artist, group) ->
+                            val artUrl = group.firstOrNull { it.artworkUrl.isNotBlank() }?.artworkUrl ?: ""
                             Surface(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(horizontal = 20.dp, vertical = 6.dp)
                                     .clickable { onOpenArtist(artist) },
-                                shape = RoundedCornerShape(12.dp),
+                                shape = RoundedCornerShape(14.dp),
                                 color = MaterialTheme.colorScheme.surface,
                                 border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant)
                             ) {
-                                Column(modifier = Modifier.padding(14.dp)) {
-                                    Text(artist, style = MaterialTheme.typography.titleMedium)
-                                    Text("${group.size} tracks", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Row(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    ArtworkTile(artUrl, artist, size = 48.dp, cornerRadius = 24.dp)
+                                    Spacer(Modifier.width(12.dp))
+                                    Column {
+                                        Text(artist, style = MaterialTheme.typography.titleMedium)
+                                        Text("${group.size} tracks", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
                                 }
                             }
                         }
                     }
                 }
                 "Folders" -> {
-                    val folders = localSongs.groupBy { it.folderName.ifBlank { "Device Storage" } }
+                    val folders = remember(localSongs) {
+                        localSongs.groupBy { it.folderName.ifBlank { "Device Storage" } }
+                    }
                     val activeFolder = selectedFolder
                     if (activeFolder == null) {
-                        LazyColumn(contentPadding = PaddingValues(bottom = 140.dp)) {
-                            items(folders.entries.toList()) { (folder, group) ->
+                        LazyColumn(contentPadding = PaddingValues(bottom = 148.dp)) {
+                            items(folders.entries.toList(), key = { (folder, _) -> "l_fld_$folder" }) { (folder, group) ->
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -381,7 +448,7 @@ fun LocalMusicScreen(
                                         .padding(horizontal = 20.dp, vertical = 12.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Icon(Icons.Rounded.Folder, null, tint = MaterialTheme.colorScheme.primary)
+                                    Icon(Icons.Rounded.Folder, null, tint = ZingGold)
                                     Spacer(Modifier.width(14.dp))
                                     Column {
                                         Text(folder, style = MaterialTheme.typography.titleMedium)
@@ -392,16 +459,23 @@ fun LocalMusicScreen(
                         }
                     } else {
                         val folderSongs = folders[activeFolder].orEmpty()
-                        LazyColumn(contentPadding = PaddingValues(bottom = 140.dp)) {
+                        LazyColumn(contentPadding = PaddingValues(bottom = 148.dp)) {
                             item {
-                                Text(
-                                    text = "← All Folders / $activeFolder",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = MaterialTheme.colorScheme.primary,
+                                Surface(
                                     modifier = Modifier
-                                        .clickable { selectedFolder = null }
-                                        .padding(horizontal = 20.dp, vertical = 10.dp)
-                                )
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 20.dp, vertical = 6.dp)
+                                        .clickable { selectedFolder = null },
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = MaterialTheme.colorScheme.primaryContainer
+                                ) {
+                                    Text(
+                                        text = "← All Folders / $activeFolder (${folderSongs.size})",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = ZingGoldBright,
+                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+                                    )
+                                }
                             }
                             items(folderSongs, key = { "fld_${it.id}" }) { song ->
                                 SongRow(
@@ -435,6 +509,9 @@ fun DownloadedSongsScreen(
     onAddToPlaylist: (Song) -> Unit,
     onRemoveDownload: (String) -> Unit
 ) {
+    var sortMode by remember { mutableStateOf(LibrarySortMode.DEFAULT) }
+    val sorted = remember(downloadedSongs, sortMode) { downloadedSongs.sortedByMode(sortMode) }
+
     Column(modifier = Modifier.fillMaxSize().testTag("downloaded_songs_screen")) {
         SimpleTopBar(title = "Downloaded", onBack = onBack)
 
@@ -442,9 +519,9 @@ fun DownloadedSongsScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 20.dp, vertical = 6.dp),
-            shape = RoundedCornerShape(12.dp),
+            shape = RoundedCornerShape(14.dp),
             color = MaterialTheme.colorScheme.surface,
-            border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant)
+            border = BorderStroke(0.75.dp, ZingEmerald.copy(alpha = 0.35f))
         ) {
             Row(
                 modifier = Modifier.padding(14.dp),
@@ -460,33 +537,39 @@ fun DownloadedSongsScreen(
                     )
                 }
                 Text(
-                    "Plays without internet",
+                    "READY OFFLINE",
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.tertiary
+                    color = ZingEmerald
                 )
             }
         }
 
-        if (downloadedSongs.isEmpty()) {
+        if (sorted.isEmpty()) {
             EmptyStatePanel(
                 icon = Icons.Rounded.CloudDone,
                 title = "No offline downloads yet",
                 subtitle = "Tap Download on any eligible cloud song to listen offline without internet access."
             )
         } else {
-            LazyColumn(contentPadding = PaddingValues(bottom = 140.dp)) {
+            LazyColumn(contentPadding = PaddingValues(bottom = 148.dp)) {
                 item {
-                    PlayAllBanner(count = downloadedSongs.size) {
-                        onPlaySong(downloadedSongs.first(), downloadedSongs)
-                    }
+                    PlayAllBanner(
+                        count = sorted.size,
+                        onPlayAll = { onPlaySong(sorted.first(), sorted) },
+                        onShuffleAll = {
+                            val shuffled = sorted.shuffled()
+                            onPlaySong(shuffled.first(), shuffled)
+                        }
+                    )
+                    SortChipRow(selected = sortMode, onSelect = { sortMode = it })
                 }
-                items(downloadedSongs, key = { "dl_${it.id}" }) { song ->
+                items(sorted, key = { "dl_${it.id}" }) { song ->
                     SongRow(
                         song = song,
                         isPlaying = currentSongId == song.id,
                         isLiked = likedSongIds.contains(song.id),
                         downloadEntity = downloadsMap[song.id],
-                        onPlayClick = { onPlaySong(song, downloadedSongs) },
+                        onPlayClick = { onPlaySong(song, sorted) },
                         onLikeClick = { onToggleLike(song) },
                         onAddToPlaylistClick = { onAddToPlaylist(song) },
                         onRemoveDownloadClick = { onRemoveDownload(song.id) },

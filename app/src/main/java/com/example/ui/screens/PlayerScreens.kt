@@ -19,7 +19,6 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
@@ -28,6 +27,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Favorite
@@ -36,6 +36,7 @@ import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material.icons.rounded.RepeatOne
 import androidx.compose.material.icons.rounded.Shuffle
@@ -74,6 +75,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.local.DownloadedSongEntity
+import com.example.model.AudioQuality
 import com.example.model.LrcParser
 import com.example.model.RepeatModeState
 import com.example.model.Song
@@ -81,8 +83,11 @@ import com.example.model.SongSource
 import com.example.player.PlaybackUiState
 import com.example.ui.components.ArtworkTile
 import com.example.ui.components.EmptyStatePanel
+import com.example.ui.components.ZingBrandLogo
 import com.example.ui.components.formatDuration
 import com.example.ui.theme.ZingEmerald
+import com.example.ui.theme.ZingGold
+import com.example.ui.theme.ZingGoldBright
 import com.example.ui.theme.ZingObsidian
 import com.example.ui.theme.ZingSurfaceElevated
 
@@ -90,6 +95,7 @@ import com.example.ui.theme.ZingSurfaceElevated
 @Composable
 fun FullPlayerScreen(
     playbackState: PlaybackUiState,
+    audioQuality: AudioQuality,
     isLiked: Boolean,
     downloadEntity: DownloadedSongEntity?,
     onBack: () -> Unit,
@@ -104,6 +110,8 @@ fun FullPlayerScreen(
     onDownload: (Song) -> Unit,
     onOpenLyrics: () -> Unit,
     onSelectQueueItem: (Song) -> Unit,
+    onRemoveQueueItem: (Int) -> Unit,
+    onRetryPlayback: () -> Unit,
     onDismissError: () -> Unit
 ) {
     val song = playbackState.currentSong
@@ -119,7 +127,7 @@ fun FullPlayerScreen(
             .fillMaxSize()
             .background(
                 Brush.verticalGradient(
-                    listOf(Color(0xFF1E2230), ZingObsidian, ZingObsidian)
+                    listOf(Color(0xFF1F1B15), ZingObsidian, ZingObsidian)
                 )
             )
             .statusBarsPadding()
@@ -147,14 +155,18 @@ fun FullPlayerScreen(
                 ) {
                     Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = "Minimize player")
                 }
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.weight(1f)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        ZingBrandLogo(size = 16.dp, cornerRadius = 4.dp, withGoldBorder = false)
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = "NOW PLAYING",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = ZingGold
+                        )
+                    }
                     Text(
-                        text = "NOW PLAYING",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                    Text(
-                        text = song?.album ?: "Zing Music",
+                        text = song?.album?.ifBlank { "Zing Studio" } ?: "Zing Music",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
@@ -177,34 +189,78 @@ fun FullPlayerScreen(
                 )
                 Spacer(Modifier.height(24.dp))
             } else {
-                // Album Artwork
-                ArtworkTile(
-                    artworkUrl = song.artworkUrl,
-                    title = song.title,
-                    size = 292.dp,
-                    cornerRadius = 22.dp,
-                    modifier = Modifier.padding(vertical = 12.dp)
-                )
+                // Glowing Obsidian-Gold Artwork Stage
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Box(
+                            modifier = Modifier
+                                .size(316.dp)
+                                .background(
+                                    Brush.radialGradient(
+                                        listOf(ZingGold.copy(alpha = 0.24f), Color.Transparent)
+                                    ),
+                                    shape = CircleShape
+                                )
+                        )
+                        ArtworkTile(
+                            artworkUrl = song.artworkUrl,
+                            title = song.title,
+                            size = 286.dp,
+                            cornerRadius = 24.dp,
+                            modifier = Modifier.padding(vertical = 8.dp)
+                        )
+                    }
 
-                // Error notice if playback failed
-                playbackState.errorMessage?.let { err ->
+                    val sourceLabel = when {
+                        downloadEntity?.status == "COMPLETED" || song.source == SongSource.DOWNLOADED -> "OFFLINE DOWNLOAD"
+                        song.source == SongSource.LOCAL -> "DEVICE AUDIO"
+                        else -> "CLOUD • ${audioQuality.bitrateLabel.uppercase()}"
+                    }
                     Surface(
-                        color = MaterialTheme.colorScheme.error.copy(alpha = 0.16f),
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable(onClick = onDismissError)
+                        shape = RoundedCornerShape(20.dp),
+                        color = ZingSurfaceElevated,
+                        border = BorderStroke(0.75.dp, ZingGold.copy(alpha = 0.35f))
                     ) {
                         Text(
-                            text = err,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.error,
-                            modifier = Modifier.padding(10.dp)
+                            text = sourceLabel,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (sourceLabel.startsWith("OFFLINE")) ZingEmerald else ZingGoldBright,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
                         )
                     }
                 }
 
-                // Title, Artist, Like
+                // Error notice with Retry + Dismiss
+                playbackState.errorMessage?.let { err ->
+                    Surface(
+                        color = MaterialTheme.colorScheme.error.copy(alpha = 0.16f),
+                        border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.4f)),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = err,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error,
+                                modifier = Modifier.weight(1f)
+                            )
+                            TextButton(onClick = onRetryPlayback) {
+                                Icon(Icons.Rounded.Refresh, null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("Retry")
+                            }
+                            IconButton(onClick = onDismissError) {
+                                Icon(Icons.Rounded.Close, contentDescription = "Dismiss error", modifier = Modifier.size(16.dp))
+                            }
+                        }
+                    }
+                }
+
+                // Title, Artist, Like + Controls
                 Column(modifier = Modifier.fillMaxWidth()) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -241,7 +297,7 @@ fun FullPlayerScreen(
 
                     Spacer(Modifier.height(10.dp))
 
-                    // Seekbar + tabular durations
+                    // Seekbar
                     Slider(
                         value = sliderValue,
                         onValueChange = {
@@ -254,8 +310,8 @@ fun FullPlayerScreen(
                             isScrubbing = false
                         },
                         colors = SliderDefaults.colors(
-                            thumbColor = MaterialTheme.colorScheme.primary,
-                            activeTrackColor = MaterialTheme.colorScheme.primary
+                            thumbColor = ZingGoldBright,
+                            activeTrackColor = ZingGold
                         ),
                         modifier = Modifier
                             .fillMaxWidth()
@@ -295,7 +351,7 @@ fun FullPlayerScreen(
                             Icon(
                                 Icons.Rounded.Shuffle,
                                 contentDescription = "Shuffle",
-                                tint = if (playbackState.shuffleEnabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                tint = if (playbackState.shuffleEnabled) ZingGold else MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                         IconButton(
@@ -344,12 +400,12 @@ fun FullPlayerScreen(
                             modifier = Modifier.testTag("player_repeat_button")
                         ) {
                             val icon = if (playbackState.repeatMode == RepeatModeState.ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat
-                            val tint = if (playbackState.repeatMode != RepeatModeState.OFF) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                            val tint = if (playbackState.repeatMode != RepeatModeState.OFF) ZingGold else MaterialTheme.colorScheme.onSurfaceVariant
                             Icon(icon, contentDescription = "Repeat", tint = tint)
                         }
                     }
 
-                    Spacer(Modifier.height(14.dp))
+                    Spacer(Modifier.height(12.dp))
 
                     // Secondary actions: Lyrics, Add to Playlist, Download
                     Row(
@@ -429,13 +485,18 @@ fun FullPlayerScreen(
                                 Text(
                                     text = item.title,
                                     style = MaterialTheme.typography.titleSmall,
-                                    color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                                    color = if (active) ZingGoldBright else MaterialTheme.colorScheme.onSurface,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 Text(item.artist, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                             Text(formatDuration(item.durationMs), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            if (!active) {
+                                IconButton(onClick = { onRemoveQueueItem(idx) }) {
+                                    Icon(Icons.Rounded.Close, contentDescription = "Remove from queue", modifier = Modifier.size(18.dp))
+                                }
+                            }
                         }
                     }
                 }
@@ -465,7 +526,11 @@ fun SynchronizedLyricsScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(ZingObsidian)
+            .background(
+                Brush.verticalGradient(
+                    listOf(Color(0xFF1A1610), ZingObsidian, ZingObsidian)
+                )
+            )
             .statusBarsPadding()
             .navigationBarsPadding()
             .testTag("lyrics_screen")
@@ -478,6 +543,10 @@ fun SynchronizedLyricsScreen(
         ) {
             IconButton(onClick = onBack) {
                 Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
+            }
+            if (song != null) {
+                ArtworkTile(song.artworkUrl, song.title, size = 38.dp, cornerRadius = 8.dp)
+                Spacer(Modifier.width(10.dp))
             }
             Column(modifier = Modifier.weight(1f)) {
                 Text(
@@ -498,7 +567,8 @@ fun SynchronizedLyricsScreen(
                 IconButton(onClick = onTogglePlayPause) {
                     Icon(
                         imageVector = if (playbackState.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                        contentDescription = if (playbackState.isPlaying) "Pause" else "Play"
+                        contentDescription = if (playbackState.isPlaying) "Pause" else "Play",
+                        tint = ZingGoldBright
                     )
                 }
             }
@@ -507,7 +577,7 @@ fun SynchronizedLyricsScreen(
         when {
             playbackState.isLyricsLoading -> {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
+                    CircularProgressIndicator(color = ZingGold)
                 }
             }
             !lyrics.isAvailable || lyrics.lines.isEmpty() -> {
@@ -542,7 +612,7 @@ fun SynchronizedLyricsScreen(
                                     val spoken = playbackState.positionMs >= word.startTimeMs
                                     withStyle(
                                         SpanStyle(
-                                            color = if (spoken) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onBackground.copy(alpha = 0.55f),
+                                            color = if (spoken) ZingGoldBright else MaterialTheme.colorScheme.onBackground.copy(alpha = 0.55f),
                                             fontWeight = FontWeight.Bold
                                         )
                                     ) {
@@ -563,7 +633,7 @@ fun SynchronizedLyricsScreen(
                                     lineHeight = 30.sp,
                                     fontWeight = if (isActive) FontWeight.Bold else FontWeight.Medium
                                 ),
-                                color = if (isActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.52f),
+                                color = if (isActive) ZingGoldBright else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
                                 modifier = lineModifier
                             )
                         }

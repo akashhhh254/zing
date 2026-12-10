@@ -26,15 +26,21 @@ import androidx.compose.material.icons.rounded.Clear
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.AssistChip
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -44,11 +50,14 @@ import androidx.compose.ui.unit.dp
 import com.example.data.local.DownloadedSongEntity
 import com.example.model.SearchHistoryDto
 import com.example.model.Song
+import com.example.model.SongSource
 import com.example.model.UserPlaylistDto
 import com.example.ui.components.ArtworkTile
 import com.example.ui.components.EmptyStatePanel
 import com.example.ui.components.SectionHeader
 import com.example.ui.components.SongRow
+import com.example.ui.theme.ZingGold
+import com.example.ui.theme.ZingGoldBright
 import com.example.viewmodel.HomeFeedData
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -70,35 +79,43 @@ fun SearchScreen(
     val availableLanguages = (feed.languages.keys + defaultLanguages).distinct()
     val availableGenres = feed.genres.keys.toList()
 
-    val suggestions = if (query.isNotBlank()) {
-        feed.allPlayableSongs
-            .filter {
-                it.title.contains(query, ignoreCase = true) ||
-                    it.artist.contains(query, ignoreCase = true) ||
-                    it.album.contains(query, ignoreCase = true) ||
-                    it.language.contains(query, ignoreCase = true) ||
-                    it.genre.contains(query, ignoreCase = true)
-            }
-            .take(6)
-    } else {
-        emptyList()
+    val suggestions = remember(query, feed.allPlayableSongs) {
+        if (query.isNotBlank()) {
+            feed.allPlayableSongs
+                .filter {
+                    it.title.contains(query, ignoreCase = true) ||
+                        it.artist.contains(query, ignoreCase = true) ||
+                        it.album.contains(query, ignoreCase = true) ||
+                        it.language.contains(query, ignoreCase = true) ||
+                        it.genre.contains(query, ignoreCase = true)
+                }
+                .take(6)
+        } else {
+            emptyList()
+        }
     }
 
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
             .testTag("search_screen"),
-        contentPadding = PaddingValues(bottom = 140.dp)
+        contentPadding = PaddingValues(bottom = 148.dp)
     ) {
         item {
             Column(modifier = Modifier.padding(horizontal = 20.dp, vertical = 14.dp)) {
                 Text("Search", style = MaterialTheme.typography.displaySmall)
-                Spacer(Modifier.height(12.dp))
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = "Find tracks across Zing Cloud, offline downloads, and device audio",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.height(14.dp))
                 OutlinedTextField(
                     value = query,
                     onValueChange = onQueryChange,
-                    placeholder = { Text("Songs, artists, albums, languages, genres...") },
-                    leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+                    placeholder = { Text("Songs, artists, albums, languages...") },
+                    leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = ZingGold) },
                     trailingIcon = {
                         if (query.isNotEmpty()) {
                             IconButton(onClick = { onQueryChange("") }) {
@@ -107,7 +124,13 @@ fun SearchScreen(
                         }
                     },
                     singleLine = true,
-                    shape = RoundedCornerShape(14.dp),
+                    shape = RoundedCornerShape(16.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
+                        unfocusedContainerColor = MaterialTheme.colorScheme.surface,
+                        focusedBorderColor = ZingGold,
+                        unfocusedBorderColor = MaterialTheme.colorScheme.outline
+                    ),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                     keyboardActions = KeyboardActions(
                         onSearch = {
@@ -122,11 +145,11 @@ fun SearchScreen(
             }
         }
 
-        // Live suggestions while typing
+        // Live suggestions with artwork preview
         if (suggestions.isNotEmpty()) {
             item {
                 SectionHeader(
-                    title = "Suggestions",
+                    title = "Instant Matches",
                     actionLabel = "All Results",
                     onActionClick = {
                         onSubmitSearch(query)
@@ -142,15 +165,27 @@ fun SearchScreen(
                             onSubmitSearch(song.title)
                             onOpenSearchResults(song.title)
                         }
-                        .padding(horizontal = 20.dp, vertical = 10.dp),
+                        .padding(horizontal = 20.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(Icons.Rounded.Search, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    ArtworkTile(
+                        artworkUrl = song.artworkUrl,
+                        title = song.title,
+                        size = 44.dp,
+                        cornerRadius = 10.dp
+                    )
                     Spacer(Modifier.width(12.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(song.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text("${song.artist} • ${song.language}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(
+                            "${song.artist} • ${song.language}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
+                    Icon(Icons.Rounded.Search, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         } else if (query.isNotBlank()) {
@@ -165,9 +200,9 @@ fun SearchScreen(
                         .padding(horizontal = 20.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(Icons.Rounded.Search, null, tint = MaterialTheme.colorScheme.primary)
+                    Icon(Icons.Rounded.Search, null, tint = ZingGold)
                     Spacer(Modifier.width(12.dp))
-                    Text("Search catalog for \"$query\"", color = MaterialTheme.colorScheme.primary)
+                    Text("Search full catalog for \"$query\"", color = ZingGoldBright)
                 }
             }
         }
@@ -274,14 +309,26 @@ fun SearchResultsScreen(
         }
     }
 
+    var scopeFilter by remember { mutableStateOf("All") }
+    val scopeFilters = listOf("All", "Cloud", "Offline", "Device")
+
     val term = query.ifBlank { initialQuery }.trim()
-    val matchingSongs = feed.allPlayableSongs.filter {
-        term.isBlank() ||
-            it.title.contains(term, ignoreCase = true) ||
-            it.artist.contains(term, ignoreCase = true) ||
-            it.album.contains(term, ignoreCase = true) ||
-            it.genre.contains(term, ignoreCase = true) ||
-            it.language.contains(term, ignoreCase = true)
+    val matchingSongs = remember(term, scopeFilter, feed.allPlayableSongs) {
+        feed.allPlayableSongs.filter { song ->
+            val matchesTerm = term.isBlank() ||
+                song.title.contains(term, ignoreCase = true) ||
+                song.artist.contains(term, ignoreCase = true) ||
+                song.album.contains(term, ignoreCase = true) ||
+                song.genre.contains(term, ignoreCase = true) ||
+                song.language.contains(term, ignoreCase = true)
+            val matchesScope = when (scopeFilter) {
+                "Cloud" -> song.source == SongSource.CLOUD
+                "Offline" -> song.source == SongSource.DOWNLOADED
+                "Device" -> song.source == SongSource.LOCAL
+                else -> true
+            }
+            matchesTerm && matchesScope
+        }
     }
     val matchingArtists = feed.artists.filter { it.name.contains(term, ignoreCase = true) }
     val matchingAlbums = feed.albums.filter {
@@ -293,7 +340,7 @@ fun SearchResultsScreen(
         modifier = Modifier
             .fillMaxSize()
             .testTag("search_results_screen"),
-        contentPadding = PaddingValues(bottom = 140.dp)
+        contentPadding = PaddingValues(bottom = 148.dp)
     ) {
         item {
             Row(
@@ -309,10 +356,36 @@ fun SearchResultsScreen(
                     value = query,
                     onValueChange = onQueryChange,
                     placeholder = { Text("Filter results...") },
+                    trailingIcon = {
+                        if (query.isNotEmpty()) {
+                            IconButton(onClick = { onQueryChange("") }) {
+                                Icon(Icons.Rounded.Clear, contentDescription = "Clear filter")
+                            }
+                        }
+                    },
                     singleLine = true,
-                    shape = RoundedCornerShape(14.dp),
+                    shape = RoundedCornerShape(16.dp),
                     modifier = Modifier.weight(1f)
                 )
+            }
+        }
+
+        item {
+            LazyRow(
+                contentPadding = PaddingValues(horizontal = 20.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                items(scopeFilters) { filter ->
+                    FilterChip(
+                        selected = scopeFilter == filter,
+                        onClick = { scopeFilter = filter },
+                        label = { Text(filter) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                            selectedLabelColor = ZingGoldBright
+                        )
+                    )
+                }
             }
         }
 
@@ -336,7 +409,7 @@ fun SearchResultsScreen(
                     items(matchingArtists, key = { "res_art_${it.name}" }) { artist ->
                         Surface(
                             modifier = Modifier.clickable { onOpenArtist(artist.name) },
-                            shape = RoundedCornerShape(12.dp),
+                            shape = RoundedCornerShape(14.dp),
                             color = MaterialTheme.colorScheme.surface,
                             border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant)
                         ) {
@@ -344,7 +417,7 @@ fun SearchResultsScreen(
                                 modifier = Modifier.padding(10.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                ArtworkTile(artist.artworkUrl, artist.name, size = 40.dp, cornerRadius = 20.dp)
+                                ArtworkTile(artist.artworkUrl, artist.name, size = 44.dp, cornerRadius = 22.dp)
                                 Spacer(Modifier.width(10.dp))
                                 Column {
                                     Text(artist.name, style = MaterialTheme.typography.titleSmall)
@@ -367,7 +440,7 @@ fun SearchResultsScreen(
                     items(matchingAlbums, key = { "res_alb_${it.name}_${it.artist}" }) { album ->
                         Surface(
                             modifier = Modifier.clickable { onOpenAlbum(album.name, album.artist) },
-                            shape = RoundedCornerShape(12.dp),
+                            shape = RoundedCornerShape(14.dp),
                             color = MaterialTheme.colorScheme.surface,
                             border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant)
                         ) {
@@ -375,7 +448,7 @@ fun SearchResultsScreen(
                                 modifier = Modifier.padding(10.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                ArtworkTile(album.artworkUrl, album.name, size = 44.dp, cornerRadius = 8.dp)
+                                ArtworkTile(album.artworkUrl, album.name, size = 46.dp, cornerRadius = 10.dp)
                                 Spacer(Modifier.width(10.dp))
                                 Column {
                                     Text(album.name, style = MaterialTheme.typography.titleSmall)

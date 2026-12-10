@@ -24,17 +24,24 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.AccountCircle
+import androidx.compose.material.icons.rounded.CloudDone
+import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.CloudQueue
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -44,9 +51,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -54,6 +64,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.local.DownloadedSongEntity
+import com.example.data.remote.BackendErrorKind
 import com.example.data.remote.BackendHealthState
 import com.example.model.AlbumSummary
 import com.example.model.ArtistSummary
@@ -64,11 +75,21 @@ import com.example.model.Song
 import com.example.model.UserPlaylistDto
 import com.example.ui.components.ArtworkTile
 import com.example.ui.components.EmptyStatePanel
+import com.example.ui.components.ErrorStatePanel
+import com.example.ui.components.LoadingSkeletonList
 import com.example.ui.components.SectionHeader
 import com.example.ui.components.SongRow
+import com.example.ui.components.ZingBrandLogo
+import com.example.ui.theme.ZingBrushes
+import com.example.ui.theme.ZingCrimson
+import com.example.ui.theme.ZingEmerald
 import com.example.ui.theme.ZingGold
+import com.example.ui.theme.ZingGoldBright
+import com.example.ui.theme.ZingObsidian
+import com.example.ui.theme.ZingSurfaceElevated
 import com.example.viewmodel.HomeFeedData
 import com.example.viewmodel.UiState
+import java.util.Calendar
 
 @Composable
 fun HomeDashboardScreen(
@@ -87,6 +108,7 @@ fun HomeDashboardScreen(
     onAddToPlaylist: (Song) -> Unit,
     onDownloadSong: (Song) -> Unit,
     onRemoveDownload: (String) -> Unit,
+    onOpenSearch: () -> Unit,
     onOpenAllSongs: () -> Unit,
     onOpenCloudMusic: () -> Unit,
     onOpenDownloadedSongs: () -> Unit,
@@ -98,18 +120,26 @@ fun HomeDashboardScreen(
     onOpenLanguageSearch: (String) -> Unit,
     onOpenGenreSearch: (String) -> Unit,
     onOpenProfile: () -> Unit,
-    onOpenSettings: () -> Unit
+    onOpenSettings: () -> Unit,
+    onRefreshBackend: () -> Unit
 ) {
     var selectedQuickFilter by remember { mutableStateOf("All") }
     val quickFilters = listOf("All", "Cloud", "Offline", "Device")
+    val greeting = remember {
+        when (Calendar.getInstance().get(Calendar.HOUR_OF_DAY)) {
+            in 5..11 -> "Good morning"
+            in 12..16 -> "Good afternoon"
+            else -> "Good evening"
+        }
+    }
 
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
             .testTag("home_dashboard_screen"),
-        contentPadding = PaddingValues(bottom = 140.dp)
+        contentPadding = PaddingValues(bottom = 148.dp)
     ) {
-        // Editorial Top Bar
+        // Luxury Studio Header
         item {
             Row(
                 modifier = Modifier
@@ -118,55 +148,98 @@ fun HomeDashboardScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Image(
-                        painter = painterResource(id = R.drawable.img_zing_logo_1796882249518),
-                        contentDescription = "Zing Music",
-                        modifier = Modifier
-                            .size(34.dp)
-                            .clip(RoundedCornerShape(8.dp))
-                    )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    ZingBrandLogo(size = 42.dp, cornerRadius = 12.dp)
                     Spacer(Modifier.width(12.dp))
                     Column {
                         Text(
-                            text = "Zing Music",
-                            style = MaterialTheme.typography.titleLarge,
-                            color = MaterialTheme.colorScheme.onBackground
+                            text = greeting.uppercase(),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = ZingGold
                         )
                         Text(
-                            text = "Welcome, $displayName",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            text = displayName,
+                            style = MaterialTheme.typography.titleLarge,
+                            color = MaterialTheme.colorScheme.onBackground,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
-                Row {
+                Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                     IconButton(
                         onClick = onOpenProfile,
                         modifier = Modifier.testTag("home_profile_button")
                     ) {
-                        Icon(Icons.Rounded.AccountCircle, contentDescription = "User profile")
+                        Icon(
+                            imageVector = Icons.Rounded.AccountCircle,
+                            contentDescription = "User profile",
+                            tint = MaterialTheme.colorScheme.onSurface
+                        )
                     }
                     IconButton(
                         onClick = onOpenSettings,
                         modifier = Modifier.testTag("home_settings_button")
                     ) {
-                        Icon(Icons.Rounded.Settings, contentDescription = "Settings")
+                        Icon(
+                            imageVector = Icons.Rounded.Settings,
+                            contentDescription = "Settings",
+                            tint = MaterialTheme.colorScheme.onSurface
+                        )
                     }
                 }
             }
         }
 
-        // Source filter chips
+        // Elevated Search Pill Bar
+        item {
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 4.dp)
+                    .clickable(onClick = onOpenSearch)
+                    .testTag("home_search_pill"),
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.surfaceVariant,
+                border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outline)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 13.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Search,
+                        contentDescription = null,
+                        tint = ZingGold,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Spacer(Modifier.width(12.dp))
+                    Text(
+                        text = "Search songs, artists, albums, languages...",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
+
+        // Source Filter Chips
         item {
             LazyRow(
-                contentPadding = PaddingValues(horizontal = 20.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.padding(bottom = 10.dp)
+                contentPadding = PaddingValues(horizontal = 20.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 items(quickFilters) { filter ->
+                    val selected = selectedQuickFilter == filter
                     FilterChip(
-                        selected = selectedQuickFilter == filter,
+                        selected = selected,
                         onClick = {
                             selectedQuickFilter = filter
                             when (filter) {
@@ -176,31 +249,69 @@ fun HomeDashboardScreen(
                                 "Device" -> onOpenLocalMusic()
                             }
                         },
-                        label = { Text(filter) }
+                        label = { Text(filter) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                            selectedLabelColor = ZingGoldBright
+                        )
                     )
                 }
             }
         }
 
-        // Quick Library Access Strip (Liked Songs & Cloud / All Songs)
+        // Acoustic Hero Showcase Card
+        item {
+            HeroShowcaseCard(
+                totalSongs = feed.allPlayableSongs.size,
+                cloudCount = feed.cloudSongs.size,
+                offlineCount = feed.downloadedSongs.size,
+                hasPlayable = feed.allPlayableSongs.isNotEmpty(),
+                onPlayQuickMix = {
+                    val pool = feed.trendingSongs.ifEmpty { feed.allPlayableSongs }
+                    if (pool.isNotEmpty()) {
+                        onPlaySong(pool.first(), pool)
+                    } else {
+                        onOpenLocalMusic()
+                    }
+                },
+                onShuffleMix = {
+                    val pool = feed.allPlayableSongs.shuffled()
+                    if (pool.isNotEmpty()) {
+                        onPlaySong(pool.first(), pool)
+                    } else {
+                        onOpenLocalMusic()
+                    }
+                }
+            )
+        }
+
+        // Quick Library Access Strip
         item {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 6.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    .padding(horizontal = 20.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 QuickCollectionTile(
-                    title = "Liked Songs",
+                    title = "Liked",
                     subtitle = "${likedSongs.size} tracks",
                     icon = Icons.Rounded.Favorite,
-                    accent = MaterialTheme.colorScheme.error,
+                    accent = ZingCrimson,
                     onClick = onOpenLikedSongs,
                     modifier = Modifier.weight(1f)
                 )
                 QuickCollectionTile(
-                    title = "All Songs",
-                    subtitle = "${feed.allPlayableSongs.size} tracks",
+                    title = "Offline",
+                    subtitle = "${feed.downloadedSongs.size} saved",
+                    icon = Icons.Rounded.CloudDone,
+                    accent = ZingEmerald,
+                    onClick = onOpenDownloadedSongs,
+                    modifier = Modifier.weight(1f)
+                )
+                QuickCollectionTile(
+                    title = "Library",
+                    subtitle = "${feed.allPlayableSongs.size} all",
                     icon = Icons.Rounded.LibraryMusic,
                     accent = ZingGold,
                     onClick = onOpenAllSongs,
@@ -209,34 +320,45 @@ fun HomeDashboardScreen(
             }
         }
 
-        // Catalog loading / empty / error feedback
-        if (catalogState is UiState.Loading && feed.allPlayableSongs.isEmpty()) {
-            item {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(32.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
+        // Cloud status & loading skeleton
+        when {
+            catalogState is UiState.Loading && feed.allPlayableSongs.isEmpty() -> {
+                item {
+                    LoadingSkeletonList(count = 5)
                 }
             }
-        } else if (feed.allPlayableSongs.isEmpty()) {
-            item {
-                val subtitle = when (backendHealth) {
-                    is BackendHealthState.NotConfigured ->
-                        "Backend URL (ZING_BACKEND_URL) is not configured yet. Deploy the backend folder, add ZING_BACKEND_URL in Google AI Studio Secrets, or listen to Local Music right now."
-                    is BackendHealthState.Error ->
-                        "${backendHealth.message} You can still scan and play Local Music stored on this device."
-                    else ->
-                        "Cloud tracks synced from your Zing Music Google Drive folder appear here automatically. You can also scan audio stored on your device."
+            catalogState is UiState.Error && feed.allPlayableSongs.isEmpty() -> {
+                item {
+                    ErrorStatePanel(
+                        title = "Catalog sync paused",
+                        message = catalogState.message,
+                        onRetry = onRefreshBackend
+                    )
                 }
+            }
+        }
+
+        if (feed.cloudSongs.isEmpty() && catalogState !is UiState.Loading) {
+            item {
+                BackendCloudBanner(
+                    backendHealth = backendHealth,
+                    onOpenLocalMusic = onOpenLocalMusic,
+                    onOpenSettings = onOpenSettings,
+                    onRefreshBackend = onRefreshBackend
+                )
+            }
+        }
+
+        if (feed.allPlayableSongs.isEmpty() && catalogState !is UiState.Loading) {
+            item {
                 EmptyStatePanel(
                     icon = Icons.Rounded.CloudQueue,
-                    title = if (backendHealth is BackendHealthState.NotConfigured) "Connect your Zing Music backend" else "Your catalog is ready for music",
-                    subtitle = subtitle,
+                    title = "Start listening right away",
+                    subtitle = "Play songs stored on your device or connect your Google Drive music folder in Settings.",
                     actionLabel = "Scan Device Music",
-                    onActionClick = onOpenLocalMusic
+                    onActionClick = onOpenLocalMusic,
+                    secondaryActionLabel = "Cloud Settings",
+                    onSecondaryActionClick = onOpenSettings
                 )
             }
         }
@@ -244,7 +366,10 @@ fun HomeDashboardScreen(
         // 1. Recently Played
         if (recentlyPlayed.isNotEmpty()) {
             item {
-                SectionHeader(title = "Recently Played")
+                SectionHeader(
+                    title = "Recently Played",
+                    subtitle = "Jump back into your latest sessions"
+                )
                 LazyRow(
                     contentPadding = PaddingValues(horizontal = 20.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -255,6 +380,7 @@ fun HomeDashboardScreen(
                             title = song.title,
                             subtitle = song.artist,
                             artworkUrl = song.artworkUrl,
+                            isPlaying = currentSongId == song.id,
                             onClick = { onPlaySong(song, feed.allPlayableSongs) }
                         )
                     }
@@ -265,7 +391,13 @@ fun HomeDashboardScreen(
         // 2. Trending Songs
         if (feed.trendingSongs.isNotEmpty()) {
             item {
-                SectionHeader(title = "Trending Songs", actionLabel = "See All", onActionClick = onOpenCloudMusic)
+                Spacer(Modifier.height(6.dp))
+                SectionHeader(
+                    title = "Trending Now",
+                    subtitle = "Most played across Zing Cloud",
+                    actionLabel = "See All",
+                    onActionClick = onOpenCloudMusic
+                )
             }
             items(feed.trendingSongs.take(5), key = { "trend_${it.id}" }) { song ->
                 SongRow(
@@ -284,10 +416,14 @@ fun HomeDashboardScreen(
             }
         }
 
-        // 3. Made For You & Recommended Music
+        // 3. Made For You
         if (feed.recommended.isNotEmpty()) {
             item {
-                SectionHeader(title = "Made For You")
+                Spacer(Modifier.height(6.dp))
+                SectionHeader(
+                    title = "Made For You",
+                    subtitle = "Tailored from your listening taste"
+                )
                 LazyRow(
                     contentPadding = PaddingValues(horizontal = 20.dp),
                     horizontalArrangement = Arrangement.spacedBy(14.dp)
@@ -297,6 +433,7 @@ fun HomeDashboardScreen(
                             title = song.title,
                             subtitle = song.artist,
                             artworkUrl = song.artworkUrl,
+                            isPlaying = currentSongId == song.id,
                             onClick = { onPlaySong(song, feed.recommended) }
                         )
                     }
@@ -307,7 +444,13 @@ fun HomeDashboardScreen(
         // 4. New Music & Recently Added
         if (feed.recentlyAdded.isNotEmpty()) {
             item {
-                SectionHeader(title = "New Music & Recently Added", actionLabel = "All", onActionClick = onOpenAllSongs)
+                Spacer(Modifier.height(6.dp))
+                SectionHeader(
+                    title = "New Releases",
+                    subtitle = "Fresh additions to your library",
+                    actionLabel = "All",
+                    onActionClick = onOpenAllSongs
+                )
                 LazyRow(
                     contentPadding = PaddingValues(horizontal = 20.dp),
                     horizontalArrangement = Arrangement.spacedBy(14.dp)
@@ -317,6 +460,7 @@ fun HomeDashboardScreen(
                             title = song.title,
                             subtitle = if (song.releaseYear > 0) "${song.artist} • ${song.releaseYear}" else song.artist,
                             artworkUrl = song.artworkUrl,
+                            isPlaying = currentSongId == song.id,
                             onClick = { onPlaySong(song, feed.recentlyAdded) }
                         )
                     }
@@ -327,6 +471,7 @@ fun HomeDashboardScreen(
         // 5. Popular Albums
         if (feed.albums.isNotEmpty()) {
             item {
+                Spacer(Modifier.height(6.dp))
                 SectionHeader(title = "Popular Albums")
                 LazyRow(
                     contentPadding = PaddingValues(horizontal = 20.dp),
@@ -342,7 +487,8 @@ fun HomeDashboardScreen(
         // 6. Artists
         if (feed.artists.isNotEmpty()) {
             item {
-                SectionHeader(title = "Artists")
+                Spacer(Modifier.height(6.dp))
+                SectionHeader(title = "Featured Artists")
                 LazyRow(
                     contentPadding = PaddingValues(horizontal = 20.dp),
                     horizontalArrangement = Arrangement.spacedBy(14.dp)
@@ -357,6 +503,7 @@ fun HomeDashboardScreen(
         // 7. Your Playlists
         if (playlists.isNotEmpty()) {
             item {
+                Spacer(Modifier.height(6.dp))
                 SectionHeader(title = "Your Playlists")
                 LazyRow(
                     contentPadding = PaddingValues(horizontal = 20.dp),
@@ -365,19 +512,27 @@ fun HomeDashboardScreen(
                     items(playlists, key = { "pl_${it.id}" }) { playlist ->
                         Surface(
                             modifier = Modifier
-                                .width(156.dp)
+                                .width(164.dp)
                                 .clickable { onOpenPlaylist(playlist.id) },
-                            shape = RoundedCornerShape(14.dp),
+                            shape = RoundedCornerShape(16.dp),
                             color = MaterialTheme.colorScheme.surface,
                             border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant)
                         ) {
                             Column(modifier = Modifier.padding(14.dp)) {
-                                Icon(
-                                    Icons.AutoMirrored.Rounded.QueueMusic,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary
-                                )
-                                Spacer(Modifier.height(10.dp))
+                                Box(
+                                    modifier = Modifier
+                                        .size(38.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(MaterialTheme.colorScheme.primaryContainer),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        Icons.AutoMirrored.Rounded.QueueMusic,
+                                        contentDescription = null,
+                                        tint = ZingGold
+                                    )
+                                }
+                                Spacer(Modifier.height(12.dp))
                                 Text(
                                     text = playlist.name,
                                     style = MaterialTheme.typography.titleSmall,
@@ -385,7 +540,7 @@ fun HomeDashboardScreen(
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
-                                    text = "${playlist.songCount} songs",
+                                    text = "${playlist.songCount} tracks",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -399,9 +554,10 @@ fun HomeDashboardScreen(
         // 8. Recommended Music List
         if (feed.recommended.size > 2) {
             item {
-                SectionHeader(title = "Recommended Music")
+                Spacer(Modifier.height(6.dp))
+                SectionHeader(title = "Recommended Tracks")
             }
-            items(feed.recommended.take(5), key = { "rec_${it.id}" }) { song ->
+            items(feed.recommended.take(6), key = { "rec_${it.id}" }) { song ->
                 SongRow(
                     song = song,
                     isPlaying = currentSongId == song.id,
@@ -411,7 +567,9 @@ fun HomeDashboardScreen(
                     onLikeClick = { onToggleLike(song) },
                     onAddToPlaylistClick = { onAddToPlaylist(song) },
                     onDownloadClick = { onDownloadSong(song) },
-                    onRemoveDownloadClick = { onRemoveDownload(song.id) }
+                    onRemoveDownloadClick = { onRemoveDownload(song.id) },
+                    onArtistClick = { onOpenArtist(song.artist) },
+                    onAlbumClick = { onOpenAlbum(song.album, song.artist) }
                 )
             }
         }
@@ -419,7 +577,8 @@ fun HomeDashboardScreen(
         // 9. Music by Language
         if (feed.languages.isNotEmpty()) {
             item {
-                SectionHeader(title = "Music by Language")
+                Spacer(Modifier.height(6.dp))
+                SectionHeader(title = "Browse by Language")
                 LazyRow(
                     contentPadding = PaddingValues(horizontal = 20.dp),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -438,7 +597,8 @@ fun HomeDashboardScreen(
         // 10. Music by Genre
         if (feed.genres.isNotEmpty()) {
             item {
-                SectionHeader(title = "Music by Genre")
+                Spacer(Modifier.height(6.dp))
+                SectionHeader(title = "Browse by Genre")
                 LazyRow(
                     contentPadding = PaddingValues(horizontal = 20.dp),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -457,51 +617,238 @@ fun HomeDashboardScreen(
 }
 
 @Composable
+private fun HeroShowcaseCard(
+    totalSongs: Int,
+    cloudCount: Int,
+    offlineCount: Int,
+    hasPlayable: Boolean,
+    onPlayQuickMix: () -> Unit,
+    onShuffleMix: () -> Unit
+) {
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp, vertical = 6.dp),
+        shape = RoundedCornerShape(20.dp),
+        color = ZingSurfaceElevated,
+        border = BorderStroke(0.75.dp, ZingGold.copy(alpha = 0.28f))
+    ) {
+        Box(modifier = Modifier.fillMaxWidth()) {
+            Image(
+                painter = painterResource(id = R.drawable.img_zing_hero_wave_1796888011534),
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .matchParentSize()
+                    .alpha(0.32f)
+            )
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .background(
+                        Brush.horizontalGradient(
+                            listOf(
+                                ZingObsidian.copy(alpha = 0.92f),
+                                ZingObsidian.copy(alpha = 0.72f),
+                                Color.Transparent
+                            )
+                        )
+                    )
+            )
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(18.dp)
+            ) {
+                Text(
+                    text = "ZING STUDIO SESSION",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = ZingGoldBright
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = if (hasPlayable) "Your Personal Soundstage" else "Ready for Your Music",
+                    style = MaterialTheme.typography.headlineMedium,
+                    color = MaterialTheme.colorScheme.onBackground
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = "$totalSongs playable • $cloudCount cloud • $offlineCount offline",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.height(14.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Button(
+                        onClick = onPlayQuickMix,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.primary,
+                            contentColor = ZingObsidian
+                        ),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.testTag("home_hero_play_button")
+                    ) {
+                        Icon(Icons.Rounded.PlayArrow, null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(if (hasPlayable) "Play Mix" else "Local Music", fontWeight = FontWeight.Bold)
+                    }
+                    if (hasPlayable) {
+                        OutlinedButton(
+                            onClick = onShuffleMix,
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(0.75.dp, ZingGold.copy(alpha = 0.5f)),
+                            modifier = Modifier.testTag("home_hero_shuffle_button")
+                        ) {
+                            Icon(Icons.Rounded.Shuffle, null, modifier = Modifier.size(16.dp), tint = ZingGoldBright)
+                            Spacer(Modifier.width(6.dp))
+                            Text("Shuffle", color = ZingGoldBright)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BackendCloudBanner(
+    backendHealth: BackendHealthState,
+    onOpenLocalMusic: () -> Unit,
+    onOpenSettings: () -> Unit,
+    onRefreshBackend: () -> Unit
+) {
+    val (title, subtitle, showRetry) = when (backendHealth) {
+        is BackendHealthState.NotConfigured -> Triple(
+            "Music Cloud Not Connected",
+            "Connect your cloud music library in Settings to stream from Google Drive. Device audio is ready to play now.",
+            false
+        )
+        is BackendHealthState.Checking -> Triple(
+            "Connecting to Zing Cloud...",
+            "Checking your Google Drive music library status.",
+            false
+        )
+        is BackendHealthState.Connected -> {
+            if (backendHealth.needsReconnect) {
+                Triple(
+                    "Reconnect Google Drive",
+                    "Your Google Drive permission expired or was revoked. Open Settings to reconnect your account.",
+                    true
+                )
+            } else if (!backendHealth.driveCredentialsConfigured) {
+                val hint = if (backendHealth.oauthClientConfigured) {
+                    "Music Cloud is ready. Open Settings and tap Connect Google Drive to link your personal library."
+                } else {
+                    "Music Cloud is online and waiting for Google Drive connection setup."
+                }
+                Triple("Connect Your Google Drive", hint, true)
+            } else if (!backendHealth.driveFolderConfigured) {
+                Triple(
+                    "Choose Your Music Folder",
+                    "Google Drive is linked${backendHealth.driveConnectedEmail.takeIf { it.isNotBlank() }?.let { " ($it)" } ?: ""}. Select your music folder in Settings.",
+                    true
+                )
+            } else {
+                Triple(
+                    "Cloud Connected • ${backendHealth.totalTracks} Tracks",
+                    "Linked to ${backendHealth.driveFolderName.ifBlank { "Google Drive" }}. Open Settings to sync new songs.",
+                    true
+                )
+            }
+        }
+        is BackendHealthState.Error -> {
+            val heading = when (backendHealth.errorKind) {
+                BackendErrorKind.NO_INTERNET -> "Offline Mode"
+                BackendErrorKind.AUTHENTICATION_FAILED -> "Session Check Needed"
+                BackendErrorKind.DRIVE_AUTHORIZATION_REQUIRED -> "Google Drive Connection Needed"
+                BackendErrorKind.SYNCHRONIZATION_ERROR -> "Library Sync Paused"
+                BackendErrorKind.SERVER_UNAVAILABLE -> "Music Cloud Unavailable"
+            }
+            Triple(heading, backendHealth.message, true)
+        }
+    }
+
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp, vertical = 8.dp),
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(0.75.dp, ZingGold.copy(alpha = 0.25f))
+    ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    imageVector = if (backendHealth is BackendHealthState.Error) Icons.Rounded.CloudOff else Icons.Rounded.CloudQueue,
+                    contentDescription = null,
+                    tint = ZingGold,
+                    modifier = Modifier.size(20.dp)
+                )
+                Spacer(Modifier.width(10.dp))
+                Text(title, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
+            }
+            Spacer(Modifier.height(6.dp))
+            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(Modifier.height(10.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (showRetry) {
+                    OutlinedButton(onClick = onRefreshBackend) {
+                        Icon(Icons.Rounded.Refresh, null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Refresh")
+                    }
+                }
+                OutlinedButton(onClick = onOpenSettings) {
+                    Text("Cloud Settings")
+                }
+                OutlinedButton(onClick = onOpenLocalMusic) {
+                    Text("Device Audio")
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun QuickCollectionTile(
     title: String,
     subtitle: String,
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    icon: ImageVector,
     accent: Color,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     Surface(
         modifier = modifier
-            .height(64.dp)
+            .height(68.dp)
             .clickable(onClick = onClick),
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(14.dp),
         color = MaterialTheme.colorScheme.surface,
         border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant)
     ) {
-        Row(
+        Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 12.dp),
-            verticalAlignment = Alignment.CenterVertically
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.SpaceBetween
         ) {
-            Box(
-                modifier = Modifier
-                    .size(38.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(accent.copy(alpha = 0.16f)),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(20.dp))
-            }
-            Spacer(Modifier.width(10.dp))
-            Column {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(17.dp))
+                Spacer(Modifier.width(6.dp))
                 Text(
                     text = title,
                     style = MaterialTheme.typography.titleSmall,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
             }
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }
@@ -511,19 +858,21 @@ private fun SquareTrackCard(
     title: String,
     subtitle: String,
     artworkUrl: String,
+    isPlaying: Boolean = false,
     onClick: () -> Unit
 ) {
     Column(
         modifier = Modifier
-            .width(142.dp)
+            .width(146.dp)
             .clickable(onClick = onClick)
     ) {
         Box {
             ArtworkTile(
                 artworkUrl = artworkUrl,
                 title = title,
-                size = 142.dp,
-                cornerRadius = 14.dp
+                size = 146.dp,
+                cornerRadius = 16.dp,
+                isPlaying = isPlaying
             )
             Surface(
                 shape = CircleShape,
@@ -547,6 +896,7 @@ private fun SquareTrackCard(
         Text(
             text = title,
             style = MaterialTheme.typography.titleSmall,
+            color = if (isPlaying) ZingGoldBright else MaterialTheme.colorScheme.onBackground,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
@@ -564,14 +914,14 @@ private fun SquareTrackCard(
 private fun AlbumCard(album: AlbumSummary, onClick: () -> Unit) {
     Column(
         modifier = Modifier
-            .width(142.dp)
+            .width(146.dp)
             .clickable(onClick = onClick)
     ) {
         ArtworkTile(
             artworkUrl = album.artworkUrl,
             title = album.name,
-            size = 142.dp,
-            cornerRadius = 14.dp
+            size = 146.dp,
+            cornerRadius = 16.dp
         )
         Spacer(Modifier.height(8.dp))
         Text(
@@ -627,22 +977,15 @@ private fun CategoryPillCard(
 ) {
     Surface(
         modifier = Modifier
-            .width(136.dp)
+            .width(142.dp)
             .clickable(onClick = onClick),
-        shape = RoundedCornerShape(14.dp),
+        shape = RoundedCornerShape(16.dp),
         color = MaterialTheme.colorScheme.surface,
         border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant)
     ) {
         Column(
             modifier = Modifier
-                .background(
-                    Brush.linearGradient(
-                        listOf(
-                            MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
-                            Color.Transparent
-                        )
-                    )
-                )
+                .background(ZingBrushes.heroCardGradient)
                 .padding(14.dp)
         ) {
             Text(
@@ -656,7 +999,7 @@ private fun CategoryPillCard(
             Text(
                 text = "$count tracks",
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = ZingGold
             )
         }
     }

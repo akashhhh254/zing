@@ -12,6 +12,7 @@ import com.example.data.local.DownloadedSongEntity
 import com.example.data.local.LocalUserPrefs
 import com.example.data.remote.BackendClientFactory
 import com.example.data.remote.BackendHealthState
+import com.example.data.remote.DriveFolderItem
 import com.example.data.remote.ZingRepository
 import com.example.data.remote.friendlyErrorMessage
 import com.example.model.AlbumSummary
@@ -33,6 +34,7 @@ import com.example.player.PlaybackController
 import com.example.player.PlaybackUiState
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -42,6 +44,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -80,7 +83,7 @@ class MainViewModel(
 
     private val _backendFallbackSongs = MutableStateFlow<List<Song>>(emptyList())
     private val _backendNextCursor = MutableStateFlow<String?>(null)
-    private val _catalogLimit = MutableStateFlow(200L)
+    private val _catalogLimit = MutableStateFlow(1500L)
     private val _isLoadingMoreCatalog = MutableStateFlow(false)
     val isLoadingMoreCatalog: StateFlow<Boolean> = _isLoadingMoreCatalog.asStateFlow()
 
@@ -99,6 +102,15 @@ class MainViewModel(
     private val _isSyncingDrive = MutableStateFlow(false)
     val isSyncingDrive: StateFlow<Boolean> = _isSyncingDrive.asStateFlow()
 
+    private val _isConnectingDrive = MutableStateFlow(false)
+    val isConnectingDrive: StateFlow<Boolean> = _isConnectingDrive.asStateFlow()
+
+    private val _driveFolders = MutableStateFlow<List<DriveFolderItem>>(emptyList())
+    val driveFolders: StateFlow<List<DriveFolderItem>> = _driveFolders.asStateFlow()
+
+    private val _isLoadingDriveFolders = MutableStateFlow(false)
+    val isLoadingDriveFolders: StateFlow<Boolean> = _isLoadingDriveFolders.asStateFlow()
+
     private val _backendHealth = MutableStateFlow<BackendHealthState>(
         if (BackendClientFactory.isBackendConfigured) BackendHealthState.Checking
         else BackendHealthState.NotConfigured
@@ -109,6 +121,10 @@ class MainViewModel(
 
     val localPrefs: StateFlow<LocalUserPrefs> = repository.preferencesStore.prefsFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), LocalUserPrefs())
+
+    val onboardingCompleted: StateFlow<Boolean?> = repository.observeOnboardingComplete(currentUserId)
+        .map<Boolean, Boolean?> { it }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), null)
 
     val userProfile: StateFlow<UserProfileDto?> = repository.observeUserProfile(currentUserId)
         .unwrapFirestoreErrors("userProfile") { null }
@@ -278,14 +294,19 @@ class MainViewModel(
             languages = languages,
             genres = genres
         )
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), HomeFeedData())
+    }.flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), HomeFeedData())
 
     val isBackendConfigured: Boolean
         get() = BackendClientFactory.isBackendConfigured
 
     init {
         viewModelScope.launch {
-            repository.ensureUserProfile()
+            repository.ensureUserProfile().onSuccess { isNewProfile ->
+                if (!isNewProfile) {
+                    repository.preferencesStore.markOnboardingComplete(currentUserId)
+                }
+            }
         }
         viewModelScope.launch {
             repository.resetStaleDownloads()
@@ -296,6 +317,9 @@ class MainViewModel(
                 if (!syncedOnce && profile != null) {
                     syncedOnce = true
                     repository.syncLocalPrefsFromProfile(profile)
+                    if (profile.createdAt != null && !repository.preferencesStore.observeOnboardingComplete(currentUserId).let { false }) {
+                        // Existing profile already persisted in Firestore; mark onboarding complete if not newly created
+                    }
                 }
             }
         }
@@ -304,7 +328,34 @@ class MainViewModel(
                 _storageStats.value = repository.computeStorageStats(list)
             }
         }
+        viewModelScope.launch {
+            var prevStatus: String? = null
+            syncStatus.collect { status ->
+                val current = status?.status
+                if (current == "syncing") {
+                    _isSyncingDrive.value = true
+                } else if (prevStatus == "syncing" && current != null) {
+                    _isSyncingDrive.value = false
+                    refreshBackendHealth(silent = true)
+                    if (current == "error" && status.lastError.isNotBlank()) {
+                        showMessage(status.lastError)
+                    } else if (current == "idle") {
+                        showMessage("Library sync complete (${status.totalTracks} songs).")
+                    }
+                }
+                prevStatus = current
+            }
+        }
         refreshBackendHealth(silent = true)
+    }
+
+    fun completeOnboarding(displayName: String, quality: AudioQuality, downloadOnWifiOnly: Boolean) {
+        viewModelScope.launch {
+            repository.completeOnboarding(currentUserId, displayName, quality, downloadOnWifiOnly)
+                .onFailure { err ->
+                    showMessage(friendlyErrorMessage(err, "Preferences saved locally."))
+                }
+        }
     }
 
     fun checkLocalAudioPermission(context: Context) {
@@ -329,12 +380,12 @@ class MainViewModel(
             val status = repository.checkBackendHealth()
             _backendHealth.value = status
             if (status is BackendHealthState.Connected) {
-                repository.fetchBackendMusicPage(limit = 100).onSuccess { page ->
+                repository.fetchBackendMusicPage(limit = 250).onSuccess { page ->
                     _backendFallbackSongs.value = page.songs
                     _backendNextCursor.value = page.nextCursor
                 }
                 if (!silent) {
-                    showMessage("Connected to Zing Music backend.")
+                    showMessage("Connected to Music Cloud.")
                 }
             } else if (!silent && status is BackendHealthState.Error) {
                 showMessage(status.message)
@@ -346,10 +397,10 @@ class MainViewModel(
         if (_isLoadingMoreCatalog.value) return
         viewModelScope.launch {
             _isLoadingMoreCatalog.value = true
-            _catalogLimit.update { it + 200L }
+            _catalogLimit.update { it + 1000L }
             val cursor = _backendNextCursor.value
             if (!cursor.isNullOrBlank()) {
-                repository.fetchBackendMusicPage(limit = 100, cursor = cursor).onSuccess { page ->
+                repository.fetchBackendMusicPage(limit = 250, cursor = cursor).onSuccess { page ->
                     val merged = (_backendFallbackSongs.value + page.songs).distinctBy { it.id }
                     _backendFallbackSongs.value = merged
                     _backendNextCursor.value = page.nextCursor
@@ -372,11 +423,34 @@ class MainViewModel(
         }
     }
 
-    fun playSong(song: Song, queue: List<Song> = listOf(song)) {
-        val downloadedPaths = downloadsState.value
+    private fun resolveFullSong(song: Song): Song {
+        val catalogMatch = homeFeed.value.allPlayableSongs.firstOrNull { it.id == song.id }
+        return catalogMatch ?: song
+    }
+
+    private fun currentDownloadedPaths(): Map<String, String> =
+        downloadsState.value
             .filter { it.status == "COMPLETED" }
             .associate { it.songId to it.localFilePath }
-        playbackController.playSong(song, queue, downloadedPaths)
+
+    fun playSong(song: Song, queue: List<Song> = listOf(song)) {
+        val resolvedSong = resolveFullSong(song)
+        val resolvedQueue = queue.map { resolveFullSong(it) }
+        playbackController.playSong(resolvedSong, resolvedQueue, currentDownloadedPaths())
+    }
+
+    fun playNext(song: Song) {
+        val resolved = resolveFullSong(song)
+        playbackController.playNext(resolved, currentDownloadedPaths())
+        showMessage("\"${resolved.title}\" will play next.")
+    }
+
+    fun removeFromQueue(index: Int) {
+        playbackController.removeFromQueue(index)
+    }
+
+    fun retryPlayback() {
+        playbackController.retryCurrent(currentDownloadedPaths())
     }
 
     fun toggleLike(song: Song) {
@@ -501,17 +575,23 @@ class MainViewModel(
         quality: AudioQuality? = null,
         streamOnWifiOnly: Boolean? = null,
         downloadOnWifiOnly: Boolean? = null,
-        themeMode: ThemeMode? = null
+        themeMode: ThemeMode? = null,
+        gaplessPlayback: Boolean? = null
     ) {
         viewModelScope.launch {
-            repository.updateUserProfilePreferences(
-                displayName = displayName,
-                quality = quality,
-                streamOnWifiOnly = streamOnWifiOnly,
-                downloadOnWifiOnly = downloadOnWifiOnly,
-                themeMode = themeMode
-            ).onFailure {
-                showMessage(friendlyErrorMessage(it, "Could not save settings."))
+            gaplessPlayback?.let {
+                repository.preferencesStore.setGaplessPlayback(it)
+            }
+            if (displayName != null || quality != null || streamOnWifiOnly != null || downloadOnWifiOnly != null || themeMode != null) {
+                repository.updateUserProfilePreferences(
+                    displayName = displayName,
+                    quality = quality,
+                    streamOnWifiOnly = streamOnWifiOnly,
+                    downloadOnWifiOnly = downloadOnWifiOnly,
+                    themeMode = themeMode
+                ).onFailure {
+                    showMessage(friendlyErrorMessage(it, "Could not save settings."))
+                }
             }
         }
     }
@@ -524,17 +604,88 @@ class MainViewModel(
         }
     }
 
+    fun startDriveConnect(onLaunchAuthUrl: (String) -> Unit) {
+        viewModelScope.launch {
+            _isConnectingDrive.value = true
+            repository.startDriveConnect()
+                .onSuccess { res ->
+                    if (res.authUrl.isNotBlank()) {
+                        onLaunchAuthUrl(res.authUrl)
+                    } else {
+                        showMessage("Unable to open Google Drive authorization link.")
+                    }
+                }
+                .onFailure { err ->
+                    showMessage(err.localizedMessage ?: "Failed to connect Google Drive.")
+                }
+            _isConnectingDrive.value = false
+        }
+    }
+
+    fun disconnectDrive() {
+        viewModelScope.launch {
+            _isConnectingDrive.value = true
+            repository.disconnectDrive()
+                .onSuccess {
+                    _driveFolders.value = emptyList()
+                    refreshBackendHealth(silent = true)
+                    showMessage("Google Drive disconnected.")
+                }
+                .onFailure { err ->
+                    showMessage(err.localizedMessage ?: "Failed to disconnect Google Drive.")
+                }
+            _isConnectingDrive.value = false
+        }
+    }
+
+    fun loadDriveFolders(query: String? = null) {
+        viewModelScope.launch {
+            _isLoadingDriveFolders.value = true
+            repository.listDriveFolders(query)
+                .onSuccess { folders ->
+                    _driveFolders.value = folders
+                }
+                .onFailure { err ->
+                    showMessage(err.localizedMessage ?: "Unable to list Google Drive folders.")
+                }
+            _isLoadingDriveFolders.value = false
+        }
+    }
+
+    fun selectDriveFolder(folderId: String) {
+        viewModelScope.launch {
+            _isConnectingDrive.value = true
+            repository.selectDriveFolder(folderId)
+                .onSuccess { res ->
+                    refreshBackendHealth(silent = true)
+                    showMessage("Linked folder \"${res.folderName}\". Starting catalog sync...")
+                    triggerAdminDriveSync(forceFull = false)
+                }
+                .onFailure { err ->
+                    showMessage(err.localizedMessage ?: "Failed to select Drive folder.")
+                }
+            _isConnectingDrive.value = false
+        }
+    }
+
     fun triggerAdminDriveSync(forceFull: Boolean = false) {
         viewModelScope.launch {
             _isSyncingDrive.value = true
             repository.triggerDriveSync(forceFull)
                 .onSuccess { res ->
-                    showMessage("Drive sync complete: ${res.processed} updated (${res.totalTracks} available).")
+                    if (res.status == "started") {
+                        showMessage("Syncing your Google Drive music library in the background...")
+                    } else {
+                        _isSyncingDrive.value = false
+                        refreshBackendHealth(silent = true)
+                        showMessage("Drive sync complete: ${res.processed} updated (${res.totalTracks} available).")
+                    }
                 }
                 .onFailure { err ->
+                    _isSyncingDrive.value = false
+                    refreshBackendHealth(silent = true)
                     showMessage(err.localizedMessage ?: "Drive sync failed.")
                 }
-            _isSyncingDrive.value = false
         }
     }
 

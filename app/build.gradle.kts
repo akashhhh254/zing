@@ -76,7 +76,26 @@ android {
 secrets {
   propertiesFileName = ".env"
   defaultPropertiesFileName = ".env.example"
-  ignoreList.add("FIREBASE_APPCHECK_DEBUG_TOKEN")
+  ignoreList.addAll(
+    listOf(
+      "FIREBASE_APPCHECK_DEBUG_TOKEN",
+      "ALLOWED_ORIGINS",
+      "AUDIO_DELIVERY_MODE",
+      "CDN_BASE_URL",
+      "DRIVE_MUSIC_FOLDER_ID",
+      "DRIVE_OAUTH_REDIRECT_URI",
+      "DRIVE_TOKEN_ENCRYPTION_KEY",
+      "ADMIN_OWNER_EMAIL",
+      "FIREBASE_PROJECT_ID",
+      "FIRESTORE_DATABASE_ID",
+      "GOOGLE_DRIVE_CLIENT_ID",
+      "GOOGLE_DRIVE_CLIENT_SECRET",
+      "GOOGLE_DRIVE_FOLDER_ID",
+      "GOOGLE_DRIVE_REFRESH_TOKEN",
+      "GOOGLE_SERVICE_ACCOUNT_JSON_BASE64",
+      "SYNC_INTERVAL_MINUTES"
+    )
+  )
 }
 
 googleServices { missingGoogleServicesStrategy = MissingGoogleServicesStrategy.WARN }

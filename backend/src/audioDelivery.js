@@ -42,7 +42,7 @@ class GoogleDriveDeliveryProvider {
     if (!song?.driveFileId) {
       return res.status(404).json({ error: "Drive file reference missing for track" });
     }
-    const drive = getDriveClient();
+    const drive = await getDriveClient();
     let totalSize = Number(song.fileSizeBytes || 0);
     if (totalSize <= 0) {
       const metaRes = await drive.files.get({

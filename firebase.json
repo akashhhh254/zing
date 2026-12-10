@@ -1,7 +1,7 @@
 {
   "firestore": [
     {
-      "database": "ai-studio-android-zingmusi-3cabe987-eb46-4081-bc25-7555f78b0de6",
+      "database": "ai-studio-android-zing-3703a86c-4daf-487b-9bdd-b90b203995c5",
       "rules": "firestore.rules"
     }
   ],

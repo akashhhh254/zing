@@ -85,6 +85,7 @@ async function extractMetadataFromBuffer(buffer, fileName, folderNames = [], fil
     ]);
 
     const status = common.title && common.artist ? "verified" : "auto";
+    const pic = Array.isArray(common.picture) && common.picture.length > 0 ? common.picture[0] : null;
 
     return {
       title: title.slice(0, 200),
@@ -96,6 +97,7 @@ async function extractMetadataFromBuffer(buffer, fileName, folderNames = [], fil
       durationMs,
       fileFormat: fallback.format.slice(0, 20),
       metadataStatus: status,
+      hasEmbeddedArtwork: Boolean(pic && pic.data && pic.data.length > 0),
     };
   } catch (_err) {
     return {
@@ -108,12 +110,32 @@ async function extractMetadataFromBuffer(buffer, fileName, folderNames = [], fil
       durationMs: 0,
       fileFormat: fallback.format.slice(0, 20),
       metadataStatus: "needs_review",
+      hasEmbeddedArtwork: false,
     };
+  }
+}
+
+async function extractArtworkFromBuffer(buffer, fileName = "track.mp3", fileInfo = {}) {
+  try {
+    const parsed = await parseBuffer(buffer, {
+      path: fileName,
+      mimeType: fileInfo.mimeType || undefined,
+      size: fileInfo.size > 0 ? fileInfo.size : buffer.length,
+    });
+    const pic = Array.isArray(parsed?.common?.picture) ? parsed.common.picture[0] : null;
+    if (!pic || !pic.data || pic.data.length === 0) return null;
+    return {
+      buffer: Buffer.from(pic.data),
+      mimeType: pic.format || "image/jpeg",
+    };
+  } catch {
+    return null;
   }
 }
 
 module.exports = {
   extractMetadataFromBuffer,
+  extractArtworkFromBuffer,
   parseFilenameFallback,
   detectLanguage,
   SUPPORTED_LANGUAGES,
