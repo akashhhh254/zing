@@ -285,6 +285,21 @@ object BackendClientFactory {
         return "$backendBaseUrl/api/music/$songId/artwork"
     }
 
+    fun parseContentRangeTotalHeader(rawHeader: String?): Long? {
+        if (rawHeader.isNullOrBlank()) return null
+        val slashIndex = rawHeader.lastIndexOf('/')
+        if (slashIndex < 0 || slashIndex == rawHeader.lastIndex) return null
+        val totalToken = rawHeader.substring(slashIndex + 1).trim()
+        if (totalToken == "*") return null
+        return totalToken.toLongOrNull()?.takeIf { it > 0L }
+    }
+
+    fun parseContentRangeTotal(headers: Map<String, List<String>>): Long? {
+        val values = headers.entries.firstOrNull { it.key.equals("Content-Range", ignoreCase = true) }?.value
+            ?: return null
+        return values.firstNotNullOfOrNull { parseContentRangeTotalHeader(it) }
+    }
+
     private fun getBlockingIdToken(forceRefresh: Boolean): String? {
         return try {
             val user = Firebase.auth.currentUser ?: return null

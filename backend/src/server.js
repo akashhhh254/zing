@@ -49,7 +49,8 @@ function toTimestampMillis(value) {
 function resolveRequestRedirectUri(req) {
   const configured = (process.env.DRIVE_OAUTH_REDIRECT_URI || "").trim();
   if (configured) return configured;
-  const proto = req.protocol || "https";
+  const forwardedProto = String(req.headers["x-forwarded-proto"] || "").split(",")[0].trim();
+  const proto = forwardedProto || req.protocol || "https";
   const host = req.get("host");
   return `${proto}://${host}/api/drive/oauth/callback`;
 }

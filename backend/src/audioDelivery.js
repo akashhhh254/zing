@@ -10,6 +10,8 @@ const MIME_BY_FORMAT = {
   opus: "audio/opus",
 };
 
+const DEFAULT_MAX_STREAM_CHUNK_BYTES = 3 * 1024 * 1024;
+
 function parseHttpRange(rangeHeader, totalSize) {
   if (!rangeHeader || typeof rangeHeader !== "string" || totalSize <= 0) {
     return null;
@@ -56,6 +58,15 @@ class GoogleDriveDeliveryProvider {
       totalSize = Number(metaRes.data?.size || 0);
     }
 
+    const parsedChunkLimit = Number.parseInt(
+      process.env.MAX_STREAM_CHUNK_BYTES || String(DEFAULT_MAX_STREAM_CHUNK_BYTES),
+      10
+    );
+    const maxChunkBytes = Math.max(
+      256 * 1024,
+      Number.isFinite(parsedChunkLimit) ? parsedChunkLimit : DEFAULT_MAX_STREAM_CHUNK_BYTES
+    );
+
     const contentType = MIME_BY_FORMAT[(song.fileFormat || "mp3").toLowerCase()] || "audio/mpeg";
     const parsedRange = parseHttpRange(rangeHeader, totalSize);
 
@@ -65,8 +76,21 @@ class GoogleDriveDeliveryProvider {
 
     const safeName = `${song.title || "track"}.${song.fileFormat || "mp3"}`.replace(/[^\w.\- ]/g, "_");
 
-    if (parsedRange) {
-      const { start, end, chunkSize } = parsedRange;
+    const effectiveRange = parsedRange
+      ? {
+          start: parsedRange.start,
+          end: Math.min(parsedRange.end, parsedRange.start + maxChunkBytes - 1),
+        }
+      : totalSize > maxChunkBytes
+        ? {
+            start: 0,
+            end: maxChunkBytes - 1,
+          }
+        : null;
+
+    if (effectiveRange) {
+      const { start, end } = effectiveRange;
+      const chunkSize = end - start + 1;
       const driveRes = await drive.files.get(
         { fileId: song.driveFileId, alt: "media", supportsAllDrives: true },
         {

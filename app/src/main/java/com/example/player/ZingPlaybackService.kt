@@ -37,18 +37,93 @@ class ZingPlaybackService : MediaSessionService() {
         val routingFactory = DataSource.Factory {
             val base = defaultFactory.createDataSource()
             object : DataSource {
+                private var currentSpec: DataSpec? = null
+                private var currentPosition: Long = 0L
+                private var logicalEnd: Long = C.LENGTH_UNSET.toLong()
+
                 override fun addTransferListener(transferListener: TransferListener) {
                     base.addTransferListener(transferListener)
                 }
 
-                override fun open(dataSpec: DataSpec): Long = base.open(dataSpec)
+                override fun open(dataSpec: DataSpec): Long {
+                    val scheme = dataSpec.uri.scheme?.lowercase()
+                    val isHttp = scheme == "http" || scheme == "https"
+                    currentSpec = dataSpec
+                    currentPosition = dataSpec.position
+                    logicalEnd = C.LENGTH_UNSET.toLong()
 
-                override fun read(buffer: ByteArray, offset: Int, length: Int): Int =
-                    base.read(buffer, offset, length)
+                    val openedLength = base.open(dataSpec)
+                    if (isHttp) {
+                        val totalFromRange = BackendClientFactory.parseContentRangeTotal(base.responseHeaders)
+                        if (totalFromRange != null && totalFromRange > dataSpec.position) {
+                            val endPos = if (dataSpec.length != C.LENGTH_UNSET.toLong()) {
+                                minOf(totalFromRange, dataSpec.position + dataSpec.length)
+                            } else {
+                                totalFromRange
+                            }
+                            logicalEnd = endPos
+                            return endPos - dataSpec.position
+                        }
+                    }
+                    logicalEnd = if (openedLength != C.LENGTH_UNSET.toLong()) {
+                        dataSpec.position + openedLength
+                    } else {
+                        C.LENGTH_UNSET.toLong()
+                    }
+                    return openedLength
+                }
+
+                override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
+                    if (length == 0) return 0
+                    while (true) {
+                        if (logicalEnd != C.LENGTH_UNSET.toLong() && currentPosition >= logicalEnd) {
+                            return C.RESULT_END_OF_INPUT
+                        }
+                        val toRead = if (logicalEnd != C.LENGTH_UNSET.toLong()) {
+                            minOf(length.toLong(), logicalEnd - currentPosition).toInt()
+                        } else {
+                            length
+                        }
+                        val bytesRead = base.read(buffer, offset, toRead)
+                        if (bytesRead != C.RESULT_END_OF_INPUT) {
+                            currentPosition += bytesRead
+                            return bytesRead
+                        }
+                        if (logicalEnd != C.LENGTH_UNSET.toLong() && currentPosition < logicalEnd) {
+                            val spec = currentSpec ?: return C.RESULT_END_OF_INPUT
+                            try {
+                                base.close()
+                            } catch (_: Exception) {
+                            }
+                            val nextLength = if (spec.length != C.LENGTH_UNSET.toLong()) {
+                                logicalEnd - currentPosition
+                            } else {
+                                C.LENGTH_UNSET.toLong()
+                            }
+                            val nextSpec = spec.buildUpon()
+                                .setPosition(currentPosition)
+                                .setLength(nextLength)
+                                .build()
+                            val nextOpened = base.open(nextSpec)
+                            if (nextOpened == 0L) {
+                                return C.RESULT_END_OF_INPUT
+                            }
+                            continue
+                        }
+                        return C.RESULT_END_OF_INPUT
+                    }
+                }
 
                 override fun getUri(): Uri? = base.uri
 
-                override fun close() = base.close()
+                override fun getResponseHeaders(): Map<String, List<String>> = base.responseHeaders
+
+                override fun close() {
+                    currentSpec = null
+                    currentPosition = 0L
+                    logicalEnd = C.LENGTH_UNSET.toLong()
+                    base.close()
+                }
             }
         }
 

@@ -854,88 +854,132 @@ class ZingRepository(
 
         return@withContext try {
             val url = BackendClientFactory.buildDownloadUrl(song.id)
-            val requestBuilder = Request.Builder().url(url).get()
-            if (existingBytes > 0L) {
-                requestBuilder.header("Range", "bytes=$existingBytes-")
-            }
-            val call = okHttpClient.newCall(requestBuilder.build())
-            activeDownloadCalls[song.id] = call
+            var downloaded = existingBytes
+            var expectedTotal = if (song.fileSizeBytes > 0L) song.fileSizeBytes else -1L
+            var lastPct = -1
 
-            call.execute().use { response ->
-                if (!response.isSuccessful && response.code != 206) {
-                    val code = response.code
-                    if (code == 416) {
-                        tempFile.delete()
-                    }
-                    val msg = when (code) {
-                        401, 403 -> "Download authorization denied."
-                        404 -> "Track file not found on server."
-                        else -> "Download failed (HTTP $code)."
-                    }
-                    downloadDao.updateProgress(uid, song.id, 0, "FAILED", msg)
-                    return@withContext Result.failure(IllegalStateException(msg))
+            while (true) {
+                if (expectedTotal > 0L && downloaded >= expectedTotal && tempFile.exists() && tempFile.length() >= expectedTotal) {
+                    break
                 }
 
-                val body = response.body ?: throw IllegalStateException("Empty download stream")
-                val appendMode = response.code == 206 && existingBytes > 0L
-                val resumeOffset = if (appendMode) existingBytes else 0L
-                val bodyLen = body.contentLength()
-                val total = if (bodyLen > 0L) resumeOffset + bodyLen else song.fileSizeBytes
-                var downloaded = resumeOffset
-                var lastPct = -1
+                val requestBuilder = Request.Builder().url(url).get()
+                if (downloaded > 0L) {
+                    requestBuilder.header("Range", "bytes=$downloaded-")
+                }
+                val call = okHttpClient.newCall(requestBuilder.build())
+                activeDownloadCalls[song.id] = call
 
-                body.byteStream().use { input ->
-                    FileOutputStream(tempFile, appendMode).use { output ->
-                        val buffer = ByteArray(16 * 1024)
-                        while (true) {
-                            if (call.isCanceled()) {
-                                throw CancellationException("Download cancelled by user")
+                var shouldContinue = false
+                var completionError: Result<Unit>? = null
+
+                call.execute().use { response ->
+                    if (!response.isSuccessful && response.code != 206) {
+                        val code = response.code
+                        if (code == 416) {
+                            val totalFrom416 = BackendClientFactory.parseContentRangeTotal(response.headers.toMultimap())
+                            if (totalFrom416 != null && totalFrom416 > 0L && downloaded >= totalFrom416 && tempFile.exists()) {
+                                expectedTotal = totalFrom416
+                                return@use
                             }
-                            val read = input.read(buffer)
-                            if (read == -1) break
-                            output.write(buffer, 0, read)
-                            downloaded += read
-                            if (total > 0L) {
-                                val pct = ((downloaded * 100L) / total).toInt().coerceIn(0, 99)
-                                if (pct != lastPct && pct % 5 == 0) {
-                                    lastPct = pct
-                                    downloadDao.updateProgress(uid, song.id, pct, "DOWNLOADING")
+                            tempFile.delete()
+                        }
+                        val msg = when (code) {
+                            401, 403 -> "Download authorization denied."
+                            404 -> "Track file not found on server."
+                            else -> "Download failed (HTTP $code)."
+                        }
+                        downloadDao.updateProgress(uid, song.id, 0, "FAILED", msg)
+                        completionError = Result.failure(IllegalStateException(msg))
+                        return@use
+                    }
+
+                    val body = response.body ?: throw IllegalStateException("Empty download stream")
+                    val isPartial = response.code == 206
+                    val appendMode = isPartial && downloaded > 0L
+                    if (!appendMode) {
+                        downloaded = 0L
+                    }
+
+                    val rangeTotal = if (isPartial) {
+                        BackendClientFactory.parseContentRangeTotal(response.headers.toMultimap())
+                    } else null
+                    val bodyLen = body.contentLength()
+                    if (rangeTotal != null && rangeTotal > 0L) {
+                        expectedTotal = rangeTotal
+                    } else if (!isPartial && bodyLen > 0L) {
+                        expectedTotal = bodyLen
+                    } else if (expectedTotal <= 0L && bodyLen > 0L) {
+                        expectedTotal = downloaded + bodyLen
+                    }
+
+                    var passBytes = 0L
+                    body.byteStream().use { input ->
+                        FileOutputStream(tempFile, appendMode).use { output ->
+                            val buffer = ByteArray(16 * 1024)
+                            while (true) {
+                                if (call.isCanceled()) {
+                                    throw CancellationException("Download cancelled by user")
+                                }
+                                val read = input.read(buffer)
+                                if (read == -1) break
+                                output.write(buffer, 0, read)
+                                downloaded += read
+                                passBytes += read
+                                if (expectedTotal > 0L) {
+                                    val pct = ((downloaded * 100L) / expectedTotal).toInt().coerceIn(0, 99)
+                                    if (pct != lastPct && pct % 5 == 0) {
+                                        lastPct = pct
+                                        downloadDao.updateProgress(uid, song.id, pct, "DOWNLOADING")
+                                    }
                                 }
                             }
+                            output.flush()
                         }
-                        output.flush()
+                    }
+
+                    if (isPartial) {
+                        if (passBytes == 0L) {
+                            throw IllegalStateException("Download stream stalled before completion.")
+                        }
+                        if (expectedTotal > 0L && downloaded < expectedTotal) {
+                            shouldContinue = true
+                        }
                     }
                 }
 
-                if (!tempFile.exists() || tempFile.length() == 0L) {
-                    throw IllegalStateException("Downloaded file verification failed.")
-                }
-                if (destFile.exists()) destFile.delete()
-                if (!tempFile.renameTo(destFile)) {
-                    tempFile.copyTo(destFile, overwrite = true)
-                    tempFile.delete()
-                }
-
-                downloadDao.upsert(
-                    DownloadedSongEntity(
-                        songId = song.id,
-                        userId = uid,
-                        title = song.title,
-                        artist = song.artist,
-                        album = song.album,
-                        genre = song.genre,
-                        language = song.language,
-                        durationMs = song.durationMs,
-                        fileFormat = ext,
-                        fileSizeBytes = destFile.length(),
-                        localFilePath = destFile.absolutePath,
-                        artworkUrl = song.artworkUrl,
-                        downloadedAt = System.currentTimeMillis(),
-                        status = "COMPLETED",
-                        progressPercent = 100
-                    )
-                )
+                completionError?.let { return@withContext it }
+                if (!shouldContinue) break
             }
+
+            if (!tempFile.exists() || tempFile.length() == 0L) {
+                throw IllegalStateException("Downloaded file verification failed.")
+            }
+            if (destFile.exists()) destFile.delete()
+            if (!tempFile.renameTo(destFile)) {
+                tempFile.copyTo(destFile, overwrite = true)
+                tempFile.delete()
+            }
+
+            downloadDao.upsert(
+                DownloadedSongEntity(
+                    songId = song.id,
+                    userId = uid,
+                    title = song.title,
+                    artist = song.artist,
+                    album = song.album,
+                    genre = song.genre,
+                    language = song.language,
+                    durationMs = song.durationMs,
+                    fileFormat = ext,
+                    fileSizeBytes = destFile.length(),
+                    localFilePath = destFile.absolutePath,
+                    artworkUrl = song.artworkUrl,
+                    downloadedAt = System.currentTimeMillis(),
+                    status = "COMPLETED",
+                    progressPercent = 100
+                )
+            )
             Result.success(Unit)
         } catch (e: CancellationException) {
             tempFile.delete()
